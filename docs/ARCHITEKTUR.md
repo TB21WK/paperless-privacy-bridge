@@ -1,6 +1,6 @@
 # Architektur, Betrieb und Grenzen
 
-Stand: 0.13.1. Änderungen je Version stehen im [CHANGELOG](../CHANGELOG.md).
+Stand: 0.14.0. Änderungen je Version stehen im [CHANGELOG](../CHANGELOG.md).
 
 ## Aufbau
 
@@ -90,18 +90,18 @@ Größere Paperless-Versionen können Oberfläche oder API ändern und eine Anpa
 
 ## Erweiterung aktualisieren
 
-`gateway/upgrade_nas.py` ersetzt nur die drei Erweiterungscontainer. Es läuft ausschließlich aus dem vorbereiteten Verzeichnis `extension-v<Version>-candidate` und erwartet Version 0.13.0.
+`gateway/upgrade_nas.py` ersetzt nur die drei Erweiterungscontainer. Es läuft ausschließlich aus dem vorbereiteten Verzeichnis `extension-v<Version>-candidate` und erwartet Version 0.13.1.
 
 ```sh
-cd /volume1/docker/paperless-ai/extension-v0.13.1-candidate
-sudo docker build --pull=false -t paperless-privacy-bridge:0.13.1 .
-sudo docker build --pull=false -t paperless-privacy-gateway:0.13.1 -f gateway/Dockerfile .
-sudo docker build --pull=false -t paperless-privacy-frontend:0.13.1 -f gateway/Frontend.Dockerfile .
+cd /volume1/docker/paperless-ai/extension-v0.14.0-candidate
+sudo docker build --pull=false -t paperless-privacy-bridge:0.14.0 .
+sudo docker build --pull=false -t paperless-privacy-gateway:0.14.0 -f gateway/Dockerfile .
+sudo docker build --pull=false -t paperless-privacy-frontend:0.14.0 -f gateway/Frontend.Dockerfile .
 sudo python3 gateway/upgrade_nas.py --check
 sudo python3 gateway/upgrade_nas.py
 ```
 
-`--check` prüft nur. `--from-0.13.1` erlaubt eine Neuinstallation desselben Stands. Das Skript sichert Zustand und Code nach `extension-deploy-backups/`, übernimmt die Live-Einstellungen und Secret-Mounts und vergleicht den Datenstand. Danach Paperless im Browser einmal neu laden.
+`--check` prüft nur. `--from-0.14.0` erlaubt eine Neuinstallation desselben Stands. Das Skript sichert Zustand und Code nach `extension-deploy-backups/`, übernimmt die Live-Einstellungen und Secret-Mounts und vergleicht den Datenstand. Danach Paperless im Browser einmal neu laden.
 
 - Die laufende Bridge nie allein mit dem Compose-Grundgerüst neu anlegen: Es ist Dry-Run und enthält die private Live-Konfiguration nicht.
 - Die Baseline niemals neu erzeugen, um eine Sperre zu umgehen.

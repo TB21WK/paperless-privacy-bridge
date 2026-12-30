@@ -1,6 +1,6 @@
 services:
   privacy-bridge:
-    image: paperless-privacy-bridge:0.13.1
+    image: paperless-privacy-bridge:0.14.0
     build: .
     container_name: paperless-privacy-bridge
     command: serve

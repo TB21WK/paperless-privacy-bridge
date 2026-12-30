@@ -3,7 +3,7 @@
 # Existing base compose and its private live override remain authoritative.
 services:
   privacy-gateway:
-    image: paperless-privacy-gateway:0.13.1
+    image: paperless-privacy-gateway:0.14.0
     pull_policy: never
     container_name: privacy-gateway
     user: '10001:10001'
@@ -24,7 +24,7 @@ services:
       driver: json-file
       options: {max-size: '1m', max-file: '2'}
   privacy-frontend:
-    image: paperless-privacy-frontend:0.13.1
+    image: paperless-privacy-frontend:0.14.0
     pull_policy: never
     container_name: privacy-frontend
     restart: unless-stopped

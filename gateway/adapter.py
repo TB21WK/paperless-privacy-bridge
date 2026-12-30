@@ -21,7 +21,7 @@ KEYS = ('id','added','modified','content','title','tags','document_type',
         'correspondent','created','owner','permissions')
 STATUSES = {400,401,403,409,423,428,429,500,502,503,504}
 CSRF_CHARS = string.ascii_letters + string.digits
-VERSION = '0.13.1'
+VERSION = '0.14.0'
 BRIDGE_REASONS = {
     'api_key_missing':(423,'Es ist kein Anthropic-Schlüssel hinterlegt. Ein Administrator kann ihn in Paperless unter „Privacy Bridge“ eintragen.'),
     'daily_limit':(429,'Die eingestellte Höchstzahl an Claude-Anfragen in 24 Stunden ist erreicht. Es wurde nichts gesendet. Ein Administrator kann sie in Paperless unter „Privacy Bridge“ ändern.'),

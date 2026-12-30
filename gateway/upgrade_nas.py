@@ -1,6 +1,6 @@
 """Upgrade only the independent extension, preserving live flags and NAS state.
 
-Run from an explicitly staged directory with three prebuilt 0.13.1 images.
+Run from an explicitly staged directory with three prebuilt 0.14.0 images.
 The unmodified Paperless backend and its Portainer stack are never recreated.
 """
 import datetime as dt
@@ -18,9 +18,9 @@ from gateway.migrate_nas import STATE_SCRIPT, compare_state, request
 
 ROOT=Path('/volume1/docker/paperless-ai')
 SOURCE=ROOT/'project-v0.5.0'
-STAGE=ROOT/'extension-v0.13.1-candidate'
+STAGE=ROOT/'extension-v0.14.0-candidate'
 NAMES=('paperless-privacy-bridge','privacy-gateway','privacy-frontend')
-IMAGES=dict(zip(NAMES,('paperless-privacy-bridge:0.13.1','paperless-privacy-gateway:0.13.1','paperless-privacy-frontend:0.13.1')))
+IMAGES=dict(zip(NAMES,('paperless-privacy-bridge:0.14.0','paperless-privacy-gateway:0.14.0','paperless-privacy-frontend:0.14.0')))
 
 
 def run(args,data=None,timeout=120):
@@ -46,8 +46,8 @@ def main():
     os.umask(0o077)
     if Path(__file__).resolve().parents[1]!=STAGE:raise RuntimeError('run_only_staged_source')
     arguments=sys.argv[1:]
-    if arguments not in ([],['--check'],['--from-0.13.1'],['--from-0.13.1','--check']):raise RuntimeError('unexpected_argument')
-    accepted=('0.13.1',) if '--from-0.13.1' in arguments else ('0.13.0',)
+    if arguments not in ([],['--check'],['--from-0.14.0'],['--from-0.14.0','--check']):raise RuntimeError('unexpected_argument')
+    accepted=('0.14.0',) if '--from-0.14.0' in arguments else ('0.13.1',)
     engine=Engine()
     originals={n:engine.call('GET','/containers/'+n+'/json') for n in NAMES}
     previous=originals[NAMES[0]]['Config']['Image'].rsplit(':',1)[-1]
@@ -67,7 +67,7 @@ def main():
     backup=ROOT/'extension-deploy-backups'/stamp;backup.mkdir(parents=True,mode=0o700)
     private(backup/'original-containers.json',originals)
     shutil.copytree(SOURCE,backup/'source',ignore=shutil.ignore_patterns('__pycache__','*.pyc'))
-    record={'version':'0.13.1','backup_directory':str(backup),'backend_id':backend['Id'],'old_ids':{n:x['Id'] for n,x in originals.items()},'new_ids':{},'active':False}
+    record={'version':'0.14.0','backup_directory':str(backup),'backend_id':backend['Id'],'old_ids':{n:x['Id'] for n,x in originals.items()},'new_ids':{},'active':False}
     private(backup/'upgrade.json',record)
     created={};stopped=[];renamed=[];source_changed=False
     try:
@@ -91,8 +91,8 @@ def main():
         print('private_state_and_source_backups_ok',flush=True)
         for name in NAMES:
             old=originals[name]
-            engine.call('POST','/containers/'+old['Id']+'/rename?name='+name+'-before-0.13.1-'+stamp);renamed.append(name)
-            payload=clone(old,IMAGES[name]);payload['Labels']={**payload.get('Labels',{}),'privacy-bridge.extension.version':'0.13.1'}
+            engine.call('POST','/containers/'+old['Id']+'/rename?name='+name+'-before-0.14.0-'+stamp);renamed.append(name)
+            payload=clone(old,IMAGES[name]);payload['Labels']={**payload.get('Labels',{}),'privacy-bridge.extension.version':'0.14.0'}
             created[name]=engine.call('POST','/containers/create?name='+name,payload)['Id']
             engine.call('POST','/containers/'+created[name]+'/start')
         deadline=time.monotonic()+90
@@ -125,7 +125,7 @@ def main():
         record.update({'active':True,'new_ids':created});private(backup/'upgrade.json',record)
         (ROOT/'extension-deployment').mkdir(mode=0o700,exist_ok=True)
         private(ROOT/'extension-deployment/active.json',record)
-        print(json.dumps({'extension_installed':True,'version':'0.13.1','paperless_backend_unchanged':True,'existing_live_configuration_preserved':True,'previous_journal_rows_preserved':True,'backup_directory':str(backup),'new_cloud_calls':0}),flush=True)
+        print(json.dumps({'extension_installed':True,'version':'0.14.0','paperless_backend_unchanged':True,'existing_live_configuration_preserved':True,'previous_journal_rows_preserved':True,'backup_directory':str(backup),'new_cloud_calls':0}),flush=True)
     except Exception as error:
         # Never resume all-page extraction after the user restricted scope.
         # Preserve the private backups and keep the failing upgrade closed.

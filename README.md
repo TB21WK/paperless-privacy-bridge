@@ -1,4 +1,4 @@
-# Paperless Privacy Bridge 0.13.1
+# Paperless Privacy Bridge 0.14.0
 
 Lokale Datenschutzprüfung und manuell freigegebene KI-Vorschläge für Paperless-ngx. Die KI-Erweiterung läuft außerhalb des Paperless-Containers; ein normaler Backend-Containerwechsel überschreibt ihren Code nicht.
 

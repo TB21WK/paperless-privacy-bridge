@@ -2,7 +2,7 @@
 
 Technik, Betrieb und Grenzen beschreibt [docs/ARCHITEKTUR.md](docs/ARCHITEKTUR.md).
 
-## Unveröffentlicht
+## 0.14.0
 - Eigene Seite **Privacy Bridge** in Paperless für Schlüssel, Personen, Maskierungsregeln und Sicherheitswerte: eine Zeile je Thema, die sich zum Bearbeiten öffnet. Eine Bestätigung je Person genügt.
 - Modell wählbar: Claude Haiku 5.5 (Standard), Sonnet 5.6 oder Opus 5.6. Der Prüfdialog nennt das gewählte Modell.
 - Prompt änderbar. Ein fester Schutzteil bleibt; private Angaben im Prompt werden abgelehnt, die Meldung nennt die betroffene Stelle.
