@@ -34,7 +34,7 @@ class FakeClient:
 
 class LiveTests(unittest.TestCase):
     def setUp(self):
-        self.tmp=tempfile.TemporaryDirectory();self.state=b.State(self.tmp.name);self.api=API();self.state.baseline(self.api)
+        self.tmp=tempfile.TemporaryDirectory();self.state=b.State(self.tmp.name);self.api=API();self.state.baseline(self.api,64)
         self.policy=l.Policy(True,True,ACTIVATION)
         self.flow=l.Workflow(self.state,self.api,self.policy);self.client=FakeClient(self.api);self.flow.client=self.client
         self.doc={'id':900,'added':(dt.datetime.now(dt.timezone.utc)+dt.timedelta(minutes=5)).isoformat(),'modified':'2026-11-07T10:00:00Z','content':'Fictional unfiltered source','title':'Old title','tags':[64,2],'document_type':None,'correspondent':None,'created':'2026-11-01','owner':3,'permissions':{'view':7}}

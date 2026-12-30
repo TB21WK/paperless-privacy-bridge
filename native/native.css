@@ -1,6 +1,6 @@
 /* Uses the Paperless (Bootstrap) variables, so light, dark and accent follow the app. */
 .privacy-bridge-dialog,
-.privacy-bridge-key {
+.privacy-bridge-page {
   --pb-border: var(--bs-border-color, #c4c8cc);
   --pb-muted: var(--bs-secondary-color, #555b61);
   --pb-masked: rgba(25, 135, 84, .24);
@@ -22,7 +22,7 @@
   background: var(--bs-body-bg, #fff);
   box-shadow: 0 1rem 3rem rgba(0, 0, 0, .3);
 }
-[data-bs-theme="dark"] :is(.privacy-bridge-dialog, .privacy-bridge-key) {
+[data-bs-theme="dark"] :is(.privacy-bridge-dialog, .privacy-bridge-page) {
   --pb-masked: rgba(70, 200, 140, .3);
   --pb-hint: rgba(255, 190, 60, .34);
   --pb-danger: #f1959e;
@@ -33,7 +33,7 @@
 .privacy-bridge-dialog::backdrop { background: rgba(0, 0, 0, .55); }
 .privacy-bridge-dialog p { margin: 0; }
 /* Bootstrap's grey outline buttons miss 4.5:1 contrast in dark mode. */
-:is(.privacy-bridge-dialog, .privacy-bridge-key) .btn-outline-secondary {
+:is(.privacy-bridge-dialog, .privacy-bridge-page) .btn-outline-secondary {
   --pb-text: var(--bs-body-color, #212529);
   --pb-soft: var(--bs-secondary-bg, #e9ecef);
   --bs-btn-color: var(--pb-text);
@@ -121,20 +121,13 @@
 .privacy-bridge-dialog button:focus-visible,
 .privacy-bridge-dialog summary:focus-visible { outline: 3px solid currentColor; outline-offset: 2px; }
 
-.privacy-bridge-key { max-width: 44rem; margin: 0 0 1.5rem; padding: 1rem 1.25rem; border: 1px solid var(--pb-border); border-radius: .5rem; }
-.privacy-bridge-key[hidden], .privacy-bridge-key [hidden] { display: none; }
-.privacy-bridge-key h4 { margin: 0 0 .35rem; font-size: 1.1rem; }
-.privacy-bridge-key p { margin: 0 0 .75rem; }
-.privacy-bridge-key label { display: block; margin-bottom: .35rem; font-weight: 600; }
-.privacy-bridge-key-help { padding-top: .4rem; font-size: .875rem; color: var(--pb-muted); }
-.privacy-bridge-key .privacy-bridge-status { min-height: 1.5em; margin: .6rem 0 0; }
 
 .privacy-bridge-correspondent-note { margin: .4rem 0; padding: .6rem .75rem; border: 1px solid var(--bs-border-color, #c4c8cc); border-radius: .4rem; overflow-wrap: anywhere; }
 .privacy-bridge-correspondent-note p { margin: .25rem 0 0; }
 
 @keyframes privacy-bridge-spin { to { transform: rotate(1turn); } }
 @media (pointer: coarse) {
-  :is(.privacy-bridge-dialog, .privacy-bridge-key) button { min-height: 2.75rem; }
+  :is(.privacy-bridge-dialog, .privacy-bridge-page) button { min-height: 2.75rem; }
   .privacy-bridge-more summary { padding: .7rem 0; }
 }
 @media (max-width: 40rem) {
@@ -158,5 +151,53 @@
   .privacy-bridge-masked { outline: 1px solid; }
   .privacy-bridge-current { outline: 2px solid Highlight; }
 }
+/* Settings page: takes the place of the Paperless configuration in its frame. */
+[data-privacy-bridge-page] main > pngx-config { display: none; }
+/* Both links share one route, so Paperless marks its own one as well. */
+[data-privacy-bridge-page] .sidebar a.nav-link.active[href$="/config"] { font-weight: 500; color: inherit; background: transparent; }
+.privacy-bridge-page { max-width: 54rem; padding: 1rem 0 3rem; --pb-muted: color-mix(in srgb, var(--bs-body-color, #212529) 80%, transparent); }
+.privacy-bridge-page .btn-outline-secondary { color: var(--bs-body-color, #212529); }
+.privacy-bridge-page [hidden] { display: none; }
+.privacy-bridge-page h3 { margin: 0; line-height: 1.4; outline: 0; }
+.privacy-bridge-page p { margin: 0; }
+.privacy-bridge-note { font-size: .875rem; color: var(--pb-muted); }
+.privacy-bridge-warning { padding-left: .75rem; border-left: 3px solid var(--pb-danger); }
+.privacy-bridge-page .privacy-bridge-overall { margin: 1.25rem 0; font-size: 1.05rem; font-weight: 600; }
+.privacy-bridge-overall[data-tone="ready"] { color: var(--pb-success); }
+.privacy-bridge-overall[data-tone="open"] { color: var(--pb-danger); }
+.privacy-bridge-rows { overflow: hidden; border: 1px solid var(--pb-border); border-radius: .6rem; background: var(--bs-body-bg, #fff); }
+.privacy-bridge-row { padding: 1rem 1.25rem; }
+.privacy-bridge-row + .privacy-bridge-row { border-top: 1px solid var(--pb-border); }
+.privacy-bridge-row-head { display: flex; gap: 1rem; align-items: center; justify-content: space-between; min-height: 2.75rem; }
+.privacy-bridge-row-head > div { min-width: 0; }
+.privacy-bridge-row-head > button { flex: none; min-width: 6.75rem; }
+.privacy-bridge-row h4 { margin: 0 0 .15rem; font-size: 1rem; font-weight: 600; }
+.privacy-bridge-row-head p { color: var(--pb-muted); overflow-wrap: anywhere; }
+.privacy-bridge-row-head p[data-good="false"] { color: var(--pb-danger); }
+.privacy-bridge-row-head p[data-good="true"] { color: var(--pb-success); }
+.privacy-bridge-row > .privacy-bridge-status:not(:empty) { margin-top: .6rem; }
+.privacy-bridge-row-form { margin-top: 1rem; }
+.privacy-bridge-row-body { display: flex; flex-direction: column; gap: 1rem; }
+.privacy-bridge-row-body > button { align-self: flex-start; }
+.privacy-bridge-row-controls { display: flex; flex-wrap: wrap; gap: .6rem; margin-top: 1.25rem; }
+.privacy-bridge-row-extra { margin-left: auto; }
+.privacy-bridge-field > label { display: block; margin-bottom: .3rem; font-weight: 600; }
+.privacy-bridge-field > .privacy-bridge-note { margin-top: .3rem; }
+.privacy-bridge-field > input[type="number"] { max-width: 9rem; }
+.privacy-bridge-field > select { max-width: 24rem; }
+.privacy-bridge-check { display: flex; gap: .6rem; align-items: flex-start; }
+.privacy-bridge-check input { flex: none; margin-top: .25rem; }
+.privacy-bridge-people { display: flex; flex-direction: column; gap: .6rem; }
+.privacy-bridge-person { padding: 0 1rem; border: 1px solid var(--pb-border); border-radius: .4rem; }
+.privacy-bridge-person > summary { padding: .7rem 0; font-weight: 600; cursor: pointer; overflow-wrap: anywhere; }
+.privacy-bridge-person > button { margin: 1rem 0; }
+.privacy-bridge-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(18rem, 100%), 1fr)); gap: 1rem; margin-bottom: 1rem; }
+.privacy-bridge-person > summary:focus-visible { outline: 3px solid currentColor; outline-offset: 2px; }
+.privacy-bridge-configuration-note { max-width: 54rem; margin: .5rem 0 0; font-size: .875rem; font-weight: 400; line-height: 1.5; white-space: normal; }
+@media (max-width: 40rem) {
+  .privacy-bridge-row { padding: 1rem; }
+  .privacy-bridge-row-extra { margin-left: 0; }
+}
+
 /* The chat uses Paperless' own AI and only fails while that is switched off. */
 [data-privacy-bridge-paperless-ai="off"] pngx-chat { display: none; }

@@ -14,11 +14,11 @@ from first_page import redaction_only
 # Codes that may leave the Bridge so the dialog can name the cause.
 RESTARTABLE=('save_uncertain','cloud_uncertain','review_outdated','already_completed')
 FINISHED=('completed','completed_verified')
-PUBLIC_CODES=('api_key_missing','still_running',*RESTARTABLE)
+PUBLIC_CODES=('api_key_missing','daily_limit','still_running',*RESTARTABLE)
 
 class NativeBackend:
-    def __init__(self,state,api,profile,redact,complete,revision):
-        self.state,self.api,self.profile=state,api,profile
+    def __init__(self,state,api,profile,redact,complete,revision,profiles=None):
+        self.state,self.api,self.profile,self.profiles=state,api,profile,profiles
         self.redact=lambda text,current_profile:redact(text,state.masking_profile(current_profile))
         self.complete,self.revision=complete,revision
         self.request=threading.local()
@@ -153,6 +153,7 @@ class NativeBackend:
             if not self.complete(self.profile): raise PipelineError('profile_or_text_not_ready')
             # Without a key the one-time send would only end as uncertain.
             if row[1]=='text_review' and not self.state.live.client.key_ready():raise PipelineError('api_key_missing')
+            if row[1]=='text_review':self.state.live.check_limit()
             if row[1]=='text_review':
                 scoped=self.state.has_page_scope(i,row[2])
                 masked,_=self.redact(row[4] if scoped else self.page(i),self.profile)
@@ -173,7 +174,7 @@ class NativeBackend:
                 self.state.db.execute('INSERT OR IGNORE INTO live_native_owners(id,actor) VALUES (?,?)',(i,actor))
                 self.state.db.execute('INSERT INTO native_reviews(token_sha,id,actor,live_revision,expires,consumed,receipt_sha,result_revision) VALUES (?,?,?,?,?,?,?,?)',(self.token_hash(token),i,actor,digest(row),time.time()+600,int(cached),self.token_hash(receipt) if receipt else '',digest(row) if cached else ''))
                 self.state.live.event(i,'native_cached_result_requested' if cached else 'native_review_opened')
-            return {'cached':cached,'receipt':receipt,'review_token':token,'text':'' if cached else row[4],'model':'claude-haiku-5-5','expires_in':600}
+            return {'cached':cached,'receipt':receipt,'review_token':token,'text':'' if cached else row[4],'model':'claude-haiku-5-5','expires_in':600,'confirm_hints':self.state.settings()['confirm_hints']}
 
     def remember(self,i,actor,review_token,text,value):
         self.identity(i,actor)
@@ -211,6 +212,7 @@ class NativeBackend:
             row=self.state.db.execute('SELECT id,actor,live_revision,expires,consumed FROM native_reviews WHERE token_sha=?',(key,)).fetchone()
             if not row or row[0]!=i or row[1]!=actor or row[3]<time.time() or row[4]: raise PipelineError('review_expired_or_consumed')
             self.state.live.check(i,row[2],self.revision(self.profile),{'text_review'})
+            self.state.live.check_limit() # Before the one-time token is used up.
             with self.state.db:
                 self.state.db.execute('UPDATE native_reviews SET consumed=1 WHERE token_sha=?',(key,))
             self.state.live.begin_send(i,row[2],text,self.revision(self.profile),self.complete(self.profile),lambda value:self.redact(value,self.profile)[0],native_actor=actor)
@@ -240,8 +242,9 @@ class NativeBackend:
             job=self.state.live.row(i)
             current=self.state.live.current(i)
             allowed=workflow_tag_removals or []
-            if not isinstance(allowed,list) or len(allowed)>100 or any(type(v) is not int or v<=0 or v==64 for v in allowed):raise PipelineError('invalid_workflow_tag_policy')
-            allowed=sorted(set(allowed)&set(current['tags']))
+            if not isinstance(allowed,list) or len(allowed)>100 or any(type(v) is not int or v<=0 for v in allowed):raise PipelineError('invalid_workflow_tag_policy')
+            # The inbox tag marks documents for the Bridge and must never vanish.
+            allowed=sorted((set(allowed)&set(current['tags']))-{self.state.settings()['inbox_tag']})
             if not isinstance(changes,dict) or set(changes)-{'id','title','tags','document_type','correspondent','created'} or changes.get('id')!=i:
                 raise PipelineError('native_save_field_allowlist')
             if 'title' in changes and (not isinstance(changes['title'],str) or not 1<=len(changes['title'])<=128):raise PipelineError('native_title_invalid')
@@ -254,7 +257,7 @@ class NativeBackend:
                 self.state.db.execute('INSERT INTO native_saves(token_sha,id,actor,receipt_sha,revision,changes,expires) VALUES (?,?,?,?,?,?,?)',(self.token_hash(token),i,actor,self.token_hash(receipt),digest(job),json.dumps(changes,sort_keys=True),time.time()+120))
                 self.state.db.execute('INSERT INTO native_save_policies(token_sha,allowed_tags) VALUES (?,?)',(self.token_hash(token),json.dumps(allowed)))
                 self.state.live.event(i,'native_save_preview_prepared')
-            return {'save_token':token,'changes':changes}
+            return {'save_token':token,'changes':changes,'workflow_tag_removals':allowed}
 
     def claim_save(self,i,actor,receipt,token,changes):
         self.identity(i,actor)
@@ -288,8 +291,8 @@ class NativeBackend:
             policy=self.state.db.execute('SELECT allowed_tags,non_tag_hash,expected_tags FROM native_save_policies WHERE token_sha=?',(self.token_hash(token),)).fetchone()
             if success and not matches and policy and policy[1]:
                 expected_tags=set(json.loads(policy[2]));current_tags=set(current['tags'])
-                missing=expected_tags-current_tags
-                workflow_tags_changed=bool(missing and (64 not in expected_tags or 64 in current_tags) and current_tags<=expected_tags
+                missing=expected_tags-current_tags;inbox=self.state.settings()['inbox_tag']
+                workflow_tags_changed=bool(missing and (inbox not in expected_tags or inbox in current_tags) and current_tags<=expected_tags
                     and missing<=set(json.loads(policy[0])) and post_digest(dict(current,tags=[]))==policy[1])
                 matches=workflow_tags_changed
             with self.state.db:
@@ -314,7 +317,34 @@ class NativeBackend:
         elif path=='/native/api-key-remove':client.keys.remove()
         return {'result':result,**client.keys.status()}
 
+    def administration(self,path,body):
+        """Settings menu. The gateway admits Paperless administrators only."""
+        area,_,operation=path.removeprefix('/native/').partition('-')
+        fields={'settings':{'value'},'profile':{'people','revision'},'rules':{'values','revision'}}[area] if operation=='save' else set()
+        if not isinstance(body,dict) or set(body)!={'document_id','actor','snapshot'}|fields or body['document_id'] is not None or body['snapshot'] is not None:raise PipelineError('invalid_administration_request')
+        self.identity(1,body['actor'])
+        result='ok'
+        with self.state.mutex:
+            if operation=='save':
+                try:
+                    if area=='settings':self.state.save_settings(body['value'])
+                    elif area=='profile':self.profiles.save(body['people'],body['revision'])
+                    elif not isinstance(body['values'],list):raise PipelineError('invalid_rules')
+                    else:self.state.replace_exclusions(body['values'],body['revision'],body['actor'])
+                except PipelineError as error:result='changed' if str(error).endswith('_changed_reload') else 'invalid'
+            if area=='profile':return {'result':result,**self.profiles.read()}
+            if area=='rules':
+                values=[r[0] for r in self.state.db.execute('SELECT value FROM privacy_exclusions ORDER BY value')]
+                return {'result':result,'revision':self.state.exclusion_revision(),'values':values}
+            live=self.state.live
+            return {'result':result,'value':self.state.settings(),'status':{'cloud':live.policy.cloud,'write':live.policy.write,
+                    'key':live.client.key_ready(),'profile':bool(self.complete(self.profile)),'calls':live.recent_calls(),
+                    'people':len(self.profile.get('people') or []),'rules':self.state.db.execute('SELECT count(*) FROM privacy_exclusions').fetchone()[0]}}
+
+    ADMINISTRATION=tuple('/native/'+area+'-'+operation for area in ('settings','profile','rules') for operation in ('read','save'))
+
     def dispatch(self,path,body):
+        if path in self.ADMINISTRATION:return self.administration(path,body)
         if path in ('/native/api-key-status','/native/api-key-save','/native/api-key-remove'):return self.api_key(path,body)
         if path=='/native/write-policy':
             if not isinstance(body,dict) or set(body)!={'document_id','actor','snapshot'} or body['snapshot'] is not None:raise PipelineError('invalid_write_policy')

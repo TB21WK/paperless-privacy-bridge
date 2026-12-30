@@ -47,9 +47,11 @@ def main():
     if Path(__file__).resolve().parents[1]!=STAGE:raise RuntimeError('run_only_staged_source')
     arguments=sys.argv[1:]
     if arguments not in ([],['--check'],['--from-0.13.1'],['--from-0.13.1','--check']):raise RuntimeError('unexpected_argument')
-    previous='0.13.1' if '--from-0.13.1' in arguments else '0.13.0'
+    accepted=('0.13.1',) if '--from-0.13.1' in arguments else ('0.13.0',)
     engine=Engine()
     originals={n:engine.call('GET','/containers/'+n+'/json') for n in NAMES}
+    previous=originals[NAMES[0]]['Config']['Image'].rsplit(':',1)[-1]
+    if previous not in accepted:raise RuntimeError('unexpected_extension_version')
     for name,item in originals.items():
         if item['Config']['Image']!=name.replace('privacy-gateway','paperless-privacy-gateway').replace('privacy-frontend','paperless-privacy-frontend')+':'+previous:
             raise RuntimeError('unexpected_extension_version')
@@ -101,9 +103,11 @@ def main():
             if time.monotonic()>deadline:raise RuntimeError('extension_not_ready')
             time.sleep(1)
         status,body=request('http://127.0.0.1:8777/privacy-bridge/native.js')
-        if status!=200 or b'privacy_exclusion' not in body or b'privacy-bridge-remember' not in body or b'privacy-bridge-save-dialog' in body or b'Seite 1' not in body or b"checked.type = 'checkbox'" in body or b'Korrespondenten-Vorschlag' in body or b'X-Privacy-Manual-After-AI' not in body or b'privacy-bridge-mask' not in body or b'privacy-bridge-api-key' not in body or b'privacy-bridge-restart' not in body or b'privacy-bridge-mask-hints' not in body or b'privacy-bridge-legend' not in body or b'privacyBridgePaperlessAi' not in body:raise RuntimeError('new_ui_asset_not_active')
+        if status!=200 or b'privacy_exclusion' not in body or b'privacy-bridge-remember' not in body or b'privacy-bridge-save-dialog' in body or b'Seite 1' not in body or b"checked.type = 'checkbox'" in body or b'Korrespondenten-Vorschlag' in body or b'X-Privacy-Manual-After-AI' not in body or b'privacy-bridge-mask' not in body or b'privacy-bridge-sidebar' not in body or b'privacy-bridge-restart' not in body or b'privacy-bridge-mask-hints' not in body or b'privacy-bridge-legend' not in body or b'privacyBridgePaperlessAi' not in body or b'privacy-bridge-page' not in body:raise RuntimeError('new_ui_asset_not_active')
         if request('http://127.0.0.1:8777/api/documents/729/privacy_exclusion/')[0] not in (401,403,405):raise RuntimeError('exclusion_route_not_guarded')
         if request('http://127.0.0.1:8777/privacy-bridge/api-key')[0] not in (401,403):raise RuntimeError('api_key_route_not_guarded')
+        for area in ('settings','profile','rules'):
+            if request('http://127.0.0.1:8777/privacy-bridge/'+area)[0] not in (401,403):raise RuntimeError('settings_route_not_guarded')
         compare_state(before,snapshot())
         if engine.call('GET','/containers/PaperlessNGX/json')['Id']!=backend['Id']:raise RuntimeError('backend_changed_unexpectedly')
         for name in NAMES:

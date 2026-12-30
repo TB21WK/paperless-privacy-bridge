@@ -13,6 +13,8 @@ Lokale Datenschutzprüfung und manuell freigegebene KI-Vorschläge für Paperles
 
 Originaldateien werden nicht an Claude übertragen. Maskierung kann Restdaten übersehen; die manuelle Prüfung bleibt erforderlich. Die Baseline schließt Altbestand aus dem Hintergrundabruf aus; ein bewusster Einzelaufruf darf ihn unabhängig von der Dokument-ID gesondert zur lokalen Textprüfung öffnen. Das persistente Journal verhindert automatische Wiederholungen unklarer Cloud- oder Schreibvorgänge.
 
+Eingestellt wird alles auf der Seite **Privacy Bridge** in der Seitenleiste von Paperless (nur Administratoren): Schlüssel, Personen, Maskierungsregeln, Höchstzahl an Anfragen und Eingangs-Tag.
+
 ## Projektstand und Installation
 
 Dieses Repository enthält den für eine bestehende NAS-Installation geprüften Programmstand. Es enthält keine echten Datenschutzprofile, API-Schlüssel, Dokumente, Datenbanken, Aktivierungsdateien oder privaten Installationsberichte.
@@ -21,7 +23,7 @@ Dieses Repository enthält den für eine bestehende NAS-Installation geprüften 
 
 Die eigenständigen Container sind `paperless-privacy-bridge`, `privacy-gateway` und `privacy-frontend`. Das Backend verwendet das unveränderte Paperless-Original-Image. Architektur, Update-Schritte und Sicherung stehen in [docs/ARCHITEKTUR.md](docs/ARCHITEKTUR.md).
 
-Die mitgelieferten Compose-Dateien und Migrationsskripte sind auf die getestete Installation abgestimmt. Dazu gehören NAS-Verzeichnisse, Docker-Netz, freigegebene Browser-Adressen und strikte Prüfungen der bisherigen Image-Versionen. Die freigegebenen Browser-Adressen stehen als `PUBLIC_ORIGINS` in einer lokalen `.env` neben `compose.yaml`, kommagetrennt und nicht in Git, zum Beispiel `PUBLIC_ORIGINS=http://<NAS-Adresse>:8777,http://localhost:8777`. Vor Verwendung auf einem anderen System müssen diese Einstellungen sowie die einmalige Baseline kontrolliert eingerichtet werden. Die bestehende Baseline niemals neu initialisieren, um eine Sperre zu umgehen. Das Datenschutzprofil-Beispiel ist absichtlich unvollständig und blockiert Cloud-Freigaben.
+Die mitgelieferten Compose-Dateien und Migrationsskripte sind auf die getestete Installation abgestimmt. Dazu gehören NAS-Verzeichnisse, Docker-Netz, freigegebene Browser-Adressen und strikte Prüfungen der bisherigen Image-Versionen. Die freigegebenen Browser-Adressen stehen als `PUBLIC_ORIGINS` in einer lokalen `.env` neben `compose.yaml`, kommagetrennt und nicht in Git, zum Beispiel `PUBLIC_ORIGINS=http://<NAS-Adresse>:8777,http://localhost:8777`. Abweichende Pfade und Netze lassen sich dort mit `BRIDGE_DATA` und `PAPERLESS_NETWORK` setzen; der Paperless-Container muss im Docker-Netz unter `PaperlessNGX` erreichbar sein. Vor Verwendung auf einem anderen System müssen diese Einstellungen sowie die einmalige Baseline kontrolliert eingerichtet werden. Die bestehende Baseline niemals neu initialisieren, um eine Sperre zu umgehen. Das Datenschutzprofil-Beispiel ist absichtlich unvollständig und blockiert Cloud-Freigaben.
 
 Eine bestehende Live-Bridge nicht mit dem gesperrten Grundgerüst allein neu erzeugen. Die private Live-Konfiguration bleibt auf dem NAS. Die historischen Installer in `native/` sind kein allgemeiner Upgrade-Weg; für den bestehenden Stand gelten die Schritte in [docs/ARCHITEKTUR.md](docs/ARCHITEKTUR.md#erweiterung-aktualisieren).
 
@@ -41,7 +43,7 @@ python3 -m unittest discover -s tests -q
 node --test tests/native_flow.test.mjs
 ```
 
-232 Python-Tests und 44 JavaScript-Flusstests wurden für diesen Stand ausgeführt. Prüfdialog und Schlüsselverwaltung wurden mit künstlichen Daten auf einer nachgebildeten Seite in Chrome und WebKit geprüft, noch nicht im echten Paperless-Editor. Für 0.9.2 wurde der echte Editor mit künstlichen Daten und simuliertem KI-Dienst einschließlich Speicherung und Backend-Containerersatz unter Paperless 3.4.2 geprüft. Das ist kein Test eines unbekannten zukünftigen Releases.
+243 Python-Tests und 55 JavaScript-Flusstests wurden für diesen Stand ausgeführt. Der Prüfdialog wurde mit künstlichen Daten auf einer nachgebildeten Seite in Chrome und WebKit geprüft, die Einstellungsseite in Chrome innerhalb der echten Oberfläche von Paperless 3.4.2. Für 0.9.2 wurde der echte Editor mit künstlichen Daten und simuliertem KI-Dienst einschließlich Speicherung und Backend-Containerersatz unter Paperless 3.4.2 geprüft. Das ist kein Test eines unbekannten zukünftigen Releases.
 
 ## Grenzen
 

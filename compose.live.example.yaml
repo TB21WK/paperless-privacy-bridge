@@ -13,4 +13,4 @@ services:
       - anthropic_api_key
 secrets:
   anthropic_api_key:
-    file: /volume1/docker/paperless-ai/secrets/anthropic_api_key
+    file: ${BRIDGE_DATA:-/volume1/docker/paperless-ai}/secrets/anthropic_api_key

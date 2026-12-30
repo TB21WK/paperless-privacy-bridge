@@ -30,15 +30,27 @@ Claude hängt nicht am KI-Schalter von Paperless (**Konfiguration**, `/config`).
 
 Das Gateway meldet nur der Browser-Oberfläche „KI an“, weil der Editor sonst keine Vorschläge anbietet. Der gespeicherte Schalter bleibt unverändert. Der Workflow-Editor bietet die Aktion für KI-Vorschläge deshalb weiterhin an; bei ausgeschalteter KI führt Paperless sie nicht aus.
 
+## Einstellungen
+
+Paperless-Administratoren öffnen die Seite **Privacy Bridge** über die Seitenleiste (`/config#privacy-bridge`). Sie zeigt den Stand je Thema; private Angaben werden erst beim Bearbeiten geladen. Neben Anthropic-Schlüssel, Personen und Maskierungsregeln gibt es diese Werte:
+
+| Einstellung | Standard | Wirkung |
+|---|---|---|
+| Höchstzahl an Anfragen in 24 Stunden | 50 | Weitere Anfragen werden vor dem Senden abgelehnt. Gezählt wird jeder begonnene Aufruf. |
+| Rückfrage bei offenen Hinweisen | an | **Senden** braucht einen zweiten Klick, solange gelbe Hinweise offen sind. |
+| Eingangs-Tag | Tag der Baseline, sonst keines | Neue Dokumente mit diesem Tag werden lokal vorbereitet. |
+
+Die Werte liegen in der Zustandsdatenbank. Personen und Regeln sind dort für jeden Paperless-Administrator lesbar und gehen ohne HTTPS unverschlüsselt durch das Netz. Die Freigaben für Cloud und Schreiben lassen sich dort nur ansehen; geändert werden sie allein in der Serverkonfiguration.
+
 ## Datenschutz
 
 **Nur Seite 1.** Die Bridge lädt die PDF-Fassung lokal aus Paperless und liest ausschließlich die erste Seite, ohne spätere Seiten oder PDF-Metadaten. Es gibt keinen Rückfall auf den Gesamttext. Ohne lesbaren Text auf Seite 1, bei anderen Formaten, Verschlüsselung oder Überschreitung der Grenzen (32 MB, 50.000 Zeichen, 15 Sekunden) bleibt der Versand gesperrt. Die PDF-Datei selbst wird nie übertragen. Der Gesamttext wird nur lokal gehasht, um Änderungen am Dokument zu erkennen.
 
 **Maskierung.** Profilangaben, dauerhafte Regeln und allgemeine Muster (Anschriften, Telefonnummern, Kundennummern und Ähnliches) werden durch `[PRIVATE]` ersetzt. Die Muster sind unvollständig; die manuelle Prüfung bleibt erforderlich.
 
-**Profil.** Es enthält eine bis sechs Personen mit eindeutiger Kennung aus Kleinbuchstaben, Ziffern und Bindestrich. Eine Freigabe setzt voraus, dass für jede Person Werte eingetragen und alle Kategorien geprüft sind. Personen werden direkt in der Profildatei ergänzt oder entfernt.
+**Profil.** Es enthält eine bis sechs Personen mit eindeutiger Kennung aus Kleinbuchstaben, Ziffern und Bindestrich. Eine Freigabe setzt voraus, dass für jede Person Werte eingetragen und alle Kategorien geprüft sind. Personen werden auf dieser Seite verwaltet. Nach einer Änderung müssen offene Vorschläge neu begonnen werden.
 
-**Dauerhafte Regeln.** Paperless-Administratoren speichern sie im Prüfdialog (2–500 Zeichen, höchstens 200 Regeln). Sie gelten wörtlich, ohne Beachtung von Groß-/Kleinschreibung und mit flexiblen Leerzeichen, für alle künftigen Prüfungen. Verwaltet werden sie im lokalen Bridge-Bereich unter `/exclusions` (Port 8788, nur lokal oder über SSH-Tunnel).
+**Dauerhafte Regeln.** Paperless-Administratoren speichern sie im Prüfdialog (2–500 Zeichen, höchstens 200 Regeln). Sie gelten wörtlich, ohne Beachtung von Groß-/Kleinschreibung und mit flexiblen Leerzeichen, für alle künftigen Prüfungen. Verwaltet werden sie auf der Seite **Privacy Bridge**.
 
 **Freigabe.** Erst **Geprüften Text senden** löst einen kostenpflichtigen Aufruf aus. Der Server lässt nur Kürzungen und `[PRIVATE]` zu, keine ergänzten oder umgestellten Wörter. Freigaben sind einmalig, an den Benutzer gebunden und zehn Minuten gültig. Unklare Vorgänge werden nie automatisch wiederholt; **Neu beginnen** ist eine bewusste Entscheidung.
 
@@ -47,14 +59,14 @@ Das Gateway meldet nur der Browser-Oberfläche „KI an“, weil der Editor sons
 ## Rechte und Speichern
 
 - Der angemeldete Benutzer und der technische Nutzer `paperless-ai` müssen das Dokument anzeigen und bearbeiten dürfen. Änderungen verlangen gültige Sitzung und CSRF-Schutz; fremde Ursprünge werden abgewiesen.
-- **Vorschlagen** funktioniert für jedes Dokument, unabhängig von ID, Alter und Tags. Der Hintergrundabruf bereitet nur neue Dokumente mit **KI-Eingang** lokal vor und lässt den Altbestand der Baseline aus.
+- **Vorschlagen** funktioniert für jedes Dokument, unabhängig von ID, Alter und Tags. Der Hintergrundabruf bereitet nur neue Dokumente mit dem gewählten Eingangs-Tag lokal vor und lässt den Altbestand der Baseline aus.
 - Die KI darf nur Titel, Tags, Korrespondent, Dokumenttyp und Ausstellungsdatum vorschlagen. Neue Korrespondenten werden nie automatisch angelegt.
 - Metadaten und Tags werden in zwei getrennten API-Schritten gespeichert, weitere manuelle Änderungen danach in einem eigenen Schritt. Es gibt keine gemeinsame Transaktion. Bei Teilfehlern den tatsächlichen Dokumentstand prüfen und dasselbe Dokument nicht parallel bearbeiten.
-- Tags werden nur ergänzt. Entfernungen durch bekannte bestehende Workflows sind erlaubt, **KI-Eingang** (im Code fest als Tag-ID 64 hinterlegt) darf dabei nicht verschwinden. Andere unerwartete Änderungen sperren den Vorgang.
+- Tags werden nur ergänzt. Entfernungen durch bekannte bestehende Workflows sind erlaubt, Das Eingangs-Tag darf dabei nicht verschwinden. Andere unerwartete Änderungen sperren den Vorgang.
 
 ## Anthropic-Schlüssel
 
-Paperless-Administratoren verwalten ihn unter `/config`; er gilt ohne Neustart. Benötigt wird ein API-Schlüssel für genau einen Arbeitsbereich. Vor dem Speichern fragt die Bridge bei Anthropic nur Angaben zum Modell ab, ohne Dokumentdaten und ohne Kosten.
+Paperless-Administratoren verwalten ihn auf der Seite **Privacy Bridge**; er gilt ohne Neustart. Benötigt wird ein API-Schlüssel für genau einen Arbeitsbereich. Vor dem Speichern fragt die Bridge bei Anthropic nur Angaben zum Modell ab, ohne Dokumentdaten und ohne Kosten.
 
 Der Schlüssel liegt unverschlüsselt in `state/anthropic_api_key` (Rechte 0600) und damit auch in Sicherungen. Er hat Vorrang vor `secrets/anthropic_api_key`, das nach dem Entfernen wieder gilt. Das Eingabefeld bleibt absichtlich leer und zeigt nur die letzten vier Zeichen. Über `http://` geht der Schlüssel beim Speichern lesbar durch das eigene Netz: nur im vertrauenswürdigen Heimnetz verwenden oder HTTPS einrichten.
 
@@ -72,7 +84,7 @@ Größere Paperless-Versionen können Oberfläche oder API ändern und eine Anpa
 
 ## Erweiterung aktualisieren
 
-`gateway/upgrade_nas.py` ersetzt nur die drei Erweiterungscontainer. Es läuft ausschließlich aus dem vorbereiteten Verzeichnis `extension-v<Version>-candidate` und erwartet die direkt vorherige Version.
+`gateway/upgrade_nas.py` ersetzt nur die drei Erweiterungscontainer. Es läuft ausschließlich aus dem vorbereiteten Verzeichnis `extension-v<Version>-candidate` und erwartet Version 0.13.0.
 
 ```sh
 cd /volume1/docker/paperless-ai/extension-v0.13.1-candidate

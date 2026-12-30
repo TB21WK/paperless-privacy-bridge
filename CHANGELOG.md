@@ -2,6 +2,13 @@
 
 Technik, Betrieb und Grenzen beschreibt [docs/ARCHITEKTUR.md](docs/ARCHITEKTUR.md).
 
+## Unveröffentlicht
+- Eigene Seite **Privacy Bridge** in Paperless für Schlüssel, Personen, Maskierungsregeln und Sicherheitswerte: eine Zeile je Thema, die sich zum Bearbeiten öffnet. Eine Bestätigung je Person genügt.
+- Offene gelbe Stellen müssen vor dem Senden bewusst bestätigt werden.
+- Einstellbare Höchstzahl an Claude-Anfragen in 24 Stunden (Standard 50).
+- Eingangs-Tag frei wählbar statt fest vorgegeben; die Erstaufnahme verlangt kein bestimmtes Dokument mehr.
+- Datenverzeichnis und Docker-Netz in den Compose-Dateien über `BRIDGE_DATA` und `PAPERLESS_NETWORK` einstellbar.
+
 ## 0.13.1
 - Personen stehen im Datenschutzprofil statt fest im Programm (eine bis sechs). Bestehende Profile gelten weiter.
 

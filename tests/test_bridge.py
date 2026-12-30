@@ -47,7 +47,7 @@ class Tests(unittest.TestCase):
         self.s.lock.close()
         self.tmp.cleanup()
     def baseline(self):
-        return self.s.baseline(self.api)
+        return self.s.baseline(self.api,64)
     def make_new(self, *docs):
         # Advance fake clock beyond cutoff, without real waiting.
         now = dt.datetime.now(b.UTC) + dt.timedelta(minutes=3)
@@ -69,10 +69,16 @@ class Tests(unittest.TestCase):
         self.assertEqual(len(digest), 64)
         self.assertEqual(json.loads((Path(self.tmp.name)/'baseline.json').read_text())['snapshot']['ids'], [10,703])
         with self.assertRaises(b.SafeError): self.baseline()
-    def test_baseline_703_must_be_visible(self):
+    def test_baseline_of_an_empty_installation_without_inbox_tag(self):
         self.api.docs=[]
-        with self.assertRaises(b.SafeError): self.baseline()
-        self.assertFalse(self.s.meta())
+        self.assertEqual(self.s.baseline(self.api)[0],0)
+        self.assertIsNone(self.s.settings()['inbox_tag'])
+        self.make_new(doc(1,tags=[64]))
+        self.assertEqual(self.s.db.execute('SELECT count(*) FROM documents').fetchone()[0],0)
+        # Any tag may be chosen later; nothing depends on a fixed ID.
+        self.s.save_settings({'daily_limit':50,'confirm_hints':True,'inbox_tag':7})
+        self.make_new(doc(2,tags=[7]))
+        self.assertEqual([r[0] for r in self.s.db.execute('SELECT id FROM documents')],[2])
     def test_pagination_failure_no_commit(self):
         with patch.object(self.api,'documents',side_effect=[self.api.docs, RuntimeError()]):
             with self.assertRaises(RuntimeError): self.baseline()

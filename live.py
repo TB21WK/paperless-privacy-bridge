@@ -221,6 +221,14 @@ class Workflow:
         if source_digest(current)!=row[2]: raise PipelineError('document_changed')
         return row,current
 
+    def recent_calls(self):
+        since=(dt.datetime.now(dt.timezone.utc)-dt.timedelta(hours=24)).isoformat()
+        return self.state.db.execute("SELECT count(*) FROM live_events WHERE action='text_approved_and_send_started' AND at>?",(since,)).fetchone()[0]
+
+    def check_limit(self):
+        # Started calls count, whatever became of them: each one may cost.
+        if self.recent_calls()>=self.state.settings()['daily_limit']:raise PipelineError('daily_limit')
+
     def claim(self,i,phase,action):
         with self.state.db:
             self.state.db.execute('UPDATE live_jobs SET phase=?,error=? WHERE id=?',(phase,'',i))
@@ -242,6 +250,7 @@ class Workflow:
             if owner is not None and owner!=native_actor: raise PipelineError('native_document_managed_in_paperless')
             row,_=self.check(i,revision,profile_hash,{'text_review'})
             if not self.state.has_page_scope(i,row[2]) or not redaction_only(text,row[4]):raise PipelineError('first_page_review_required')
+            self.check_limit()
             if not complete or not isinstance(text,str) or not text.strip() or len(text)>50000 or sanitize(text)!=text:
                 raise PipelineError('text_contains_known_private_values_or_incomplete_profile')
             with self.state.db:

@@ -38,8 +38,9 @@
   // are never displayed, so nothing unexpected can reach the page.
   const causes = {
     first_page: 'Seite 1 enthält keinen sicher lesbaren Text. Bitte eine durchsuchbare PDF-Fassung hinterlegen.',
-    technical_access: 'Dem technischen Nutzer „paperless-ai“ fehlt das Recht, dieses Dokument anzuzeigen oder zu bearbeiten.',
-    api_key_missing: 'Es ist kein Anthropic-Schlüssel hinterlegt. Ein Administrator kann ihn in der Paperless-Konfiguration eintragen.',
+    technical_access: 'Dem technischen Nutzer der Privacy Bridge fehlt das Recht, dieses Dokument anzuzeigen oder zu bearbeiten.',
+    api_key_missing: 'Es ist kein Anthropic-Schlüssel hinterlegt. Ein Administrator kann ihn in Paperless unter „Privacy Bridge“ eintragen.',
+    daily_limit: 'Die eingestellte Höchstzahl an Claude-Anfragen in 24 Stunden ist erreicht. Ein Administrator kann sie in Paperless unter „Privacy Bridge“ ändern.',
     still_running: 'Für dieses Dokument läuft noch ein Vorgang. Bitte kurz warten und erneut versuchen.',
     changed: 'Das Dokument wurde inzwischen geändert. Bitte neu laden und erneut prüfen.',
     csrf: 'Die Browserfreigabe ist abgelaufen. Bitte die Seite neu laden.',
@@ -92,7 +93,8 @@
     if(!response.ok) {
       let code;
       try {code=(await response.json())?.privacy_stage;} catch (_) {}
-      throw new PrivacyStepError(stage,response.status,code);
+      // Refused before the one-time token was used: certainly nothing was sent.
+      throw new PrivacyStepError(stage === 'approve' && code === 'daily_limit' ? 'prepare' : stage,response.status,code);
     }
     try {return await response.json();} catch (_) {throw new PrivacyStepError(stage,502);}
   }
@@ -282,7 +284,7 @@
 
         // prepared.text can use CRLF, the textarea never does.
         let baseline = text.value, baselineTokens = wordTokens(baseline);
-        let hints = [], current = null, busy = false, locked = false, expired = false, warned = false, announced = false;
+        let hints = [], current = null, busy = false, locked = false, expired = false, warned = false, announced = false, accepted = false;
         let deadline = prepared.deadline;
         const selection = () => text.selectionEnd > text.selectionStart ? wholeSelection(text.value, text.selectionStart, text.selectionEnd) : null;
         const maskable = (selected) => Boolean(selected && selected.value !== PLACEHOLDER);
@@ -317,7 +319,7 @@
             parts.push(value.slice(at, spot.start), element); at = spot.end;
           }
           mirror.replaceChildren(...parts, value.slice(at) + '\n');
-          current = null;
+          current = null; accepted = false; send.textContent = 'Geprüften Text senden';
           summary.textContent = `${plural(marks.length, 'Stelle', 'Stellen')} maskiert · ${hints.length ? plural(hints.length, 'möglicher Hinweis', 'mögliche Hinweise') : 'keine automatischen Hinweise'} · ${value.length.toLocaleString('de-DE')} Zeichen. Hinweise sind unvollständig, bitte alles lesen.`;
           text.setAttribute('aria-invalid', String(foreign !== null));
           refreshButtons();
@@ -455,10 +457,16 @@
           if (phase !== 'review' || warned || text.value === baseline) return true;
           warned = true; say('Deine Änderungen gehen verloren. Zum Schließen erneut Esc drücken.', 'error'); return false;
         };
-        send.addEventListener('click', () => {
+        send.addEventListener('click', (event) => {
           tick();
-          if (send.disabled || phase !== 'review') return;
+          if (send.disabled || phase !== 'review' || accepted && event?.detail > 1) return; // A double click is one decision.
           if (currentDocument() !== id) { dismiss(); return; }
+          if (prepared.confirm_hints && hints.length && !accepted) {
+            const spots = hints.length; select(hints[0]);
+            accepted = true; send.textContent = 'Trotzdem senden';
+            say(`${spots === 1 ? 'Eine gelb markierte Stelle ist' : `${spots} gelb markierte Stellen sind`} noch lesbar und ${spots === 1 ? 'würde' : 'würden'} mitgesendet. Maskieren oder mit „Trotzdem senden“ bestätigen.`, 'error');
+            return;
+          }
           phase = 'sending'; clearInterval(interval);
           busy = true; refreshButtons(); renew.disabled = true; expiry.hidden = true;
           cancel.textContent = 'Ausblenden';
@@ -713,15 +721,67 @@
     note.append(node('strong','Vorgeschlagener Korrespondent: '+names.join(', ')),node('p','Diesen Namen bei Bedarf im Feld Korrespondent auswählen oder dort als neuen Eintrag anlegen.','small'));
     host.append(note);
   }
-  function configurationNotice() {
-    if (location.pathname !== '/config') return;
-    if (document.getElementById('privacy-bridge-configuration-note')) return;
-    const heading = document.querySelector('h3');
-    if (!heading) return;
-    const note = node('div', 'Datenschutz-Erweiterung: Dokumentvorschläge kommen von Claude über die lokale Privacy Bridge mit Textfreigabe. Die unten eingestellte KI von Paperless ist nur für Chat und Suchindex zuständig und kann ausgeschaltet bleiben. Automatische Dokumentvorschläge sind in diesem Modus ausgeschaltet.', 'alert alert-info');
-    note.id = 'privacy-bridge-configuration-note'; heading.after(note, keyPanel());
+  // The settings are an ordinary page inside Paperless: same frame, own address,
+  // working back button. The fragment keeps Angular on a route that it knows.
+  const PAGE = 'privacy-bridge-page', ADDRESS = '#privacy-bridge';
+  const onPage = () => location.pathname === '/config' && location.hash === ADDRESS;
+  let wanted = 0, unsaved = new Set(), formerTitle = '';
+  function openPage() {
+    wanted = Date.now() + 5000;
+    // Paperless navigates itself and asks about its own unsaved changes first.
+    document.querySelector('nav a.nav-link[href$="/config"]:not(#privacy-bridge-sidebar-link)')?.click();
+    renderPage();
   }
-  const keyErrors = {
+  function renderPage() {
+    if (wanted && location.pathname === '/config') {
+      const due = Date.now() < wanted; wanted = 0;
+      if (due && !onPage()) location.hash = ADDRESS;
+    }
+    const page = document.getElementById(PAGE), main = document.querySelector('main');
+    if (!onPage()) {
+      if (!page) return;
+      page.remove(); unsaved = new Set(); delete document.documentElement.dataset.privacyBridgePage;
+      if (document.title === 'Privacy Bridge - Paperless-ngx') document.title = formerTitle;
+    } else {
+      // Paperless sets its own title a little later, therefore on every check.
+      if (document.title !== 'Privacy Bridge - Paperless-ngx') { formerTitle = document.title; document.title = 'Privacy Bridge - Paperless-ngx'; }
+      if (!page && main) { document.documentElement.dataset.privacyBridgePage = 'open'; main.append(createPage()); }
+    }
+    document.getElementById('privacy-bridge-sidebar-link')?.classList.toggle('active', onPage());
+  }
+  // Paperless shows its own configuration link only to permitted users.
+  function sidebarEntry() {
+    if (document.getElementById('privacy-bridge-sidebar')) return;
+    const item = document.querySelector('nav a.nav-link[href$="/config"]')?.closest('li');
+    if (!item) return;
+    // A copy keeps the scoped styles of Paperless, but none of its handlers.
+    const entry = item.cloneNode(true); entry.id = 'privacy-bridge-sidebar';
+    const link = entry.querySelector('a'); link.id = 'privacy-bridge-sidebar-link'; link.title = 'Privacy Bridge';
+    link.setAttribute('href', '/config' + ADDRESS); link.classList.remove('active');
+    const icon = link.querySelector('svg');
+    if (icon) { icon.setAttribute('viewBox', '0 0 16 16'); icon.innerHTML = '<path d="M8 1.2 13.5 3v4.6c0 3.3-2.2 5.8-5.5 7.2-3.3-1.4-5.5-3.9-5.5-7.2V3L8 1.2Zm0 1.1L3.5 3.7v3.9c0 2.7 1.7 4.8 4.5 6.1 2.8-1.3 4.5-3.4 4.5-6.1V3.7L8 2.3Zm2.6 3.3.8.7-3.9 4.2-2.1-2 .7-.8 1.4 1.3 3.1-3.4Z" fill="currentColor"/>'; }
+    const text = link.querySelector('span'); if (text) text.textContent = 'Privacy Bridge';
+    link.addEventListener('click', (event) => {
+      if (event.metaKey || event.ctrlKey || event.shiftKey) return;
+      event.preventDefault(); if (!onPage()) openPage();
+    });
+    item.after(entry);
+  }
+  function configurationNotice() {
+    if (location.pathname !== '/config' || document.getElementById('privacy-bridge-configuration-note')) return;
+    const heading = document.querySelector('pngx-config h3');
+    if (!heading) return;
+    const note = node('p', 'Vorschläge für Dokumente kommen von Claude. Die KI auf dieser Seite ist nur für Chat und Suchindex zuständig und kann ausgeschaltet bleiben. ', 'privacy-bridge-configuration-note');
+    const link = node('a', 'Zu den Einstellungen der Privacy Bridge'); link.id = 'privacy-bridge-open-page';
+    link.addEventListener('click', (event) => { event.preventDefault(); location.hash = ADDRESS; renderPage(); });
+    link.setAttribute('href', '/config' + ADDRESS); note.append(link);
+    note.id = 'privacy-bridge-configuration-note'; heading.after(note);
+  }
+  const pageErrors = {
+    settings_invalid: 'Die Eingabe ist ungültig. Es wurde nichts gespeichert.',
+    settings_changed: 'Die Angaben wurden inzwischen an anderer Stelle geändert. Es wurde nichts gespeichert. Bitte abbrechen und erneut bearbeiten.',
+    privacy_administrator: 'Diese Einstellungen dürfen nur Paperless-Administratoren verwalten.',
+    paperless_permission: 'Bitte neu bei Paperless anmelden.',
     api_key_format: 'Das ist kein gültiger API-Schlüssel. Er beginnt mit „sk-ant-“; Admin-Schlüssel funktionieren hier nicht.',
     api_key_rejected: 'Anthropic hat den Schlüssel abgelehnt. Er ist falsch, abgelaufen, deaktiviert oder ohne Berechtigung.',
     api_key_workspace: 'Der Schlüssel gilt für die ganze Organisation. Bitte in der Claude Console einen Schlüssel für genau einen Arbeitsbereich anlegen.',
@@ -729,81 +789,230 @@
     api_key_unavailable: 'Der Schlüssel konnte nicht geprüft werden, weil Anthropic gerade nicht erreichbar ist. Bitte später erneut versuchen.',
     csrf: causes.csrf
   };
-  // Key maintenance for administrators. The stored key is never sent back.
-  function keyPanel() {
-    const path = '/privacy-bridge/api-key';
-    const panel = node('section', undefined, 'privacy-bridge-key'); panel.id = 'privacy-bridge-api-key';
-    panel.setAttribute('aria-labelledby', 'privacy-bridge-key-heading'); panel.hidden = true;
-    const heading = node('h4', 'Anthropic-Schlüssel für Dokumentvorschläge'); heading.id = 'privacy-bridge-key-heading';
-    const state = node('p'); state.id = 'privacy-bridge-key-state';
-    const form = node('form'); form.autocomplete = 'off';
-    const label = node('label', 'Neuer API-Schlüssel'); label.htmlFor = 'privacy-bridge-key-input';
-    const input = node('input', undefined, 'form-control'); input.id = 'privacy-bridge-key-input';
-    input.type = 'password'; input.autocomplete = 'off'; input.spellcheck = false; input.maxLength = 600;
-    input.setAttribute('data-1p-ignore', ''); input.setAttribute('data-lpignore', 'true');
-    input.setAttribute('aria-describedby', 'privacy-bridge-key-help privacy-bridge-key-status');
-    const help = node('p', 'Der Schlüssel wird auf deinem NAS gespeichert und danach nicht mehr angezeigt. Vor dem Speichern wird er kostenlos bei Anthropic geprüft, ohne Dokumentdaten.', 'privacy-bridge-key-help');
-    help.id = 'privacy-bridge-key-help';
-    if (location.protocol !== 'https:') help.append(node('strong', ' Diese Seite nutzt kein HTTPS: Der Schlüssel wird unverschlüsselt zum NAS übertragen. Nur im eigenen, vertrauenswürdigen Netz speichern.'));
-    const save = button('Prüfen und speichern', 'btn btn-primary', 'privacy-bridge-key-save'); save.type = 'submit'; save.disabled = true;
-    const remove = button('Schlüssel entfernen', 'btn btn-outline-secondary', 'privacy-bridge-key-remove'); remove.hidden = true;
-    const status = node('p', '', 'privacy-bridge-status'); status.id = 'privacy-bridge-key-status'; status.setAttribute('role', 'status');
-    const row = node('div', undefined, 'privacy-bridge-tools'); row.append(save, remove);
-    form.append(label, input, help, row, status); panel.append(heading, state, form);
-    let csrf = '', busy = false, confirming = false;
-    const say = (message, tone = '') => { status.textContent = message; status.dataset.tone = tone; };
-    const refresh = () => { save.disabled = busy || !input.value.trim(); remove.disabled = input.disabled = busy; };
-    const ask = () => { confirming = false; remove.textContent = 'Schlüssel entfernen'; };
-    const show = (value) => {
-      const ending = value.ending ? ` (endet auf …${value.ending})` : '';
-      state.textContent = value.source === 'paperless' ? `Aktiv: hier gespeicherter Schlüssel${ending}.`
-        : value.source === 'nas' ? `Aktiv: auf dem NAS hinterlegter Schlüssel${ending}. Ein hier gespeicherter Schlüssel hat Vorrang.`
-        : 'Kein Schlüssel hinterlegt. Dokumentvorschläge sind bis dahin nicht möglich.';
-      remove.hidden = value.source !== 'paperless';
-      // The field is always empty; without this a stored key looks lost.
-      label.textContent = value.source ? 'Schlüssel ersetzen (nur bei Bedarf)' : 'Neuer API-Schlüssel';
-      input.placeholder = value.source ? `Gespeichert: ••••••••${value.ending || ''}` : '';
-    };
-    const call = async (method, body) => {
-      const headers = new Headers({'Accept': 'application/json'});
-      if (method !== 'GET') headers.set('X-CSRFToken', csrf);
-      if (body) headers.set('Content-Type', 'application/json');
-      const response = await originalFetch(path, {method, credentials: 'same-origin', cache: 'no-store', headers, ...(body ? {body: JSON.stringify(body)} : {})});
-      let value = {}; try { value = await response.json(); } catch (_) {}
-      if (!response.ok) { const error = new Error('api_key'); error.code = value?.privacy_stage; throw error; }
-      return value;
-    };
-    const change = async (method, body, progress, done) => {
+  class PageInput extends Error {}
+  const explain = (error, otherwise) => error instanceof PageInput ? error.message
+    : Object.hasOwn(pageErrors, error.code) ? pageErrors[error.code] + (error.code.startsWith('api_key') ? ' Es wurde nichts geändert.' : '') : otherwise;
+  async function pageRequest(area, method = 'GET', csrf = '', body = null) {
+    const headers = new Headers({'Accept': 'application/json'});
+    if (method !== 'GET') headers.set('X-CSRFToken', csrf);
+    if (body) headers.set('Content-Type', 'application/json');
+    const response = await originalFetch('/privacy-bridge/' + area, {method, credentials: 'same-origin', cache: 'no-store', headers, ...(body ? {body: JSON.stringify(body)} : {})});
+    let value = {}; try { value = await response.json(); } catch (_) {}
+    if (!response.ok) { const error = new Error('page'); error.code = value?.privacy_stage; throw error; }
+    return value;
+  }
+  const lines = (value) => value.split(/\r?\n/).map(line => line.trim()).filter(Boolean);
+  const count = (number, one, many) => `${number} ${number === 1 ? one : many}`;
+  const labelled = (id, text, element, help) => {
+    const field = node('div', undefined, 'privacy-bridge-field'), label = node('label', text);
+    element.id = 'privacy-bridge-' + id; label.htmlFor = element.id;
+    field.append(label, element);
+    if (help) { const note = node('p', help, 'privacy-bridge-note'); note.id = element.id + '-help'; element.setAttribute('aria-describedby', note.id); field.append(note); }
+    return field;
+  };
+  const checkbox = (id, text, checked) => {
+    const label = node('label', undefined, 'privacy-bridge-check'), box = node('input', undefined, 'form-check-input');
+    box.type = 'checkbox'; box.checked = checked; box.id = 'privacy-bridge-' + id;
+    label.append(box, node('span', text)); return {label, box};
+  };
+  const area = (value, rows) => {
+    const element = node('textarea', undefined, 'form-control');
+    element.value = value.join('\n'); element.rows = rows; element.spellcheck = false; element.autocomplete = 'off';
+    return element;
+  };
+  const plainConnection = (what) => location.protocol === 'https:' ? [] : [node('p', `Diese Seite nutzt kein HTTPS: ${what} unverschlüsselt durch dein Netz. Nur im eigenen, vertrauenswürdigen Netz bearbeiten.`, 'privacy-bridge-note privacy-bridge-warning')];
+
+  // Each row shows its state in one line. The form is loaded when it is opened,
+  // so private values reach the browser only when somebody wants to edit them.
+  const pageRows = [
+    {id: 'key', title: 'Anthropic-Schlüssel', edit: 'Ändern', save: 'Prüfen und speichern',
+      state: ({key}) => key.source ? [`Hinterlegt, endet auf …${key.ending}${key.source === 'nas' ? ' (Datei auf dem Server)' : ''}`, true] : ['Noch nicht hinterlegt', false],
+      build: async ({body, changed, extra, finish}) => {
+        const data = await pageRequest('api-key'), input = node('input', undefined, 'form-control');
+        input.type = 'password'; input.autocomplete = 'off'; input.spellcheck = false; input.maxLength = 600;
+        input.setAttribute('data-1p-ignore', ''); input.setAttribute('data-lpignore', 'true');
+        body.append(labelled('key-input', data.source ? 'Neuer Schlüssel (ersetzt den bisherigen)' : 'API-Schlüssel', input, 'Wird vor dem Speichern kostenlos bei Anthropic geprüft, ohne Dokumentdaten, und danach nicht mehr angezeigt.'), ...plainConnection('Der Schlüssel geht'));
+        if (data.source === 'paperless') {
+          const remove = button('Schlüssel entfernen', 'btn btn-outline-danger', 'privacy-bridge-key-remove'); let sure = false;
+          remove.addEventListener('click', () => {
+            if (!sure) { sure = true; remove.textContent = 'Wirklich entfernen'; return; }
+            return finish(async () => { await pageRequest('api-key', 'DELETE', data.csrf_token); return 'Schlüssel entfernt.'; });
+          });
+          extra.append(remove);
+        }
+        return async () => {
+          const key = input.value.trim(); if (!key) throw new PageInput('Bitte einen Schlüssel eintragen.');
+          const saved = await pageRequest('api-key', 'POST', data.csrf_token, {key});
+          return saved.result === 'unchecked' ? 'Gespeichert, aber nicht geprüft: Die Verbindung zu Claude ist auf dem Server ausgeschaltet.' : 'Geprüft und gespeichert.';
+        };
+      }},
+    {id: 'people', title: 'Personen', edit: 'Bearbeiten',
+      state: ({status}) => status.profile ? [`${count(status.people, 'Person', 'Personen')}, vollständig geprüft`, true] : ['Noch nicht vollständig, Vorschläge sind gesperrt', false],
+      build: async ({body, changed}) => {
+        const data = await pageRequest('profile'), forms = [], categories = Object.entries(data.categories);
+        const list = node('div', undefined, 'privacy-bridge-people'), add = button('Person hinzufügen', 'btn btn-outline-secondary', 'privacy-bridge-add-person');
+        const refresh = () => { add.disabled = forms.length >= 6; for (const form of forms) form.remove.hidden = forms.length < 2; };
+        let number = 0;
+        const append = (person, open) => {
+          const prefix = `person-${++number}`, box = node('details', undefined, 'privacy-bridge-person'), heading = node('summary');
+          box.id = 'privacy-bridge-' + prefix; box.open = open;
+          const groups = {}, grid = node('div', undefined, 'privacy-bridge-grid');
+          for (const [category, label] of categories) { groups[category] = area(person.groups[category] || [], 2); grid.append(labelled(`${prefix}-${category}`, label, groups[category])); }
+          const more = area(person.legacy_values || [], 2);
+          if (person.legacy_values?.length) grid.append(labelled(prefix + '-more', 'Weitere Angaben', more));
+          const before = person.reviewed_categories, complete = categories.every(([category]) => before.includes(category));
+          const check = checkbox(prefix + '-reviewed', 'Ich habe alle Felder geprüft. Leere Felder sind absichtlich leer.', complete);
+          const remove = button('Person entfernen', 'btn btn-sm btn-outline-danger', `privacy-bridge-${prefix}-remove`);
+          const all = () => [...Object.values(groups), more].flatMap(element => lines(element.value));
+          const describe = () => { heading.textContent = `${lines(groups.names?.value || '')[0] || 'Neue Person'} · ${count(all().length, 'Angabe', 'Angaben')}${check.box.checked ? '' : ' · noch nicht geprüft'}`; };
+          const form = {remove, filled: () => all().length > 0, checked: () => check.box.checked, box, value: () => ({id: person.id,
+            groups: Object.fromEntries(Object.entries(groups).map(([key, element]) => [key, lines(element.value)])), legacy_values: lines(more.value),
+            // An unchanged partly reviewed profile keeps its individual marks.
+            reviewed_categories: check.box.checked ? categories.map(([category]) => category) : complete ? [] : before})};
+          for (const name of ['input', 'change']) box.addEventListener(name, describe);
+          remove.addEventListener('click', () => { forms.splice(forms.indexOf(form), 1); box.remove(); refresh(); changed(); });
+          box.append(heading, grid, check.label, remove); forms.push(form); list.append(box); describe(); refresh();
+        };
+        data.people.forEach(person => append(person, data.people.length === 1));
+        add.addEventListener('click', () => {
+          const used = new Set(forms.map(form => form.value().id)); let free = 1; while (used.has('person-' + free)) free++;
+          append({id: 'person-' + free, groups: {}, reviewed_categories: []}, true); changed();
+        });
+        body.append(node('p', 'Diese Angaben werden in jedem Text durch [PRIVATE] ersetzt. Eine Angabe pro Zeile, verschiedene Schreibweisen einzeln.'), list, add, ...plainConnection('Die Angaben gehen'));
+        return async () => {
+          const saved = await pageRequest('profile', 'POST', data.csrf_token, {people: forms.map(form => form.value()), revision: data.revision});
+          return saved.complete ? 'Gespeichert. Noch offene Vorschläge müssen neu begonnen werden.' : 'Gespeichert. Es fehlen noch Angaben oder die Bestätigung bei einer Person.';
+        };
+      }},
+    {id: 'rules', title: 'Immer maskieren', edit: 'Bearbeiten',
+      state: ({status}) => [status.rules ? `${count(status.rules, 'zusätzlicher Begriff', 'zusätzliche Begriffe')}` : 'Keine zusätzlichen Begriffe', null],
+      build: async ({body}) => {
+        const data = await pageRequest('rules'), values = area(data.values, 8);
+        body.append(labelled('rules', 'Begriffe, einer pro Zeile', values, 'Höchstens 200. Absender nur eintragen, wenn sie nicht mehr als Korrespondent vorgeschlagen werden sollen.'), ...plainConnection('Die Begriffe gehen'));
+        return async () => {
+          const wanted = lines(values.value);
+          if (wanted.length > 200) throw new PageInput('Höchstens 200 Begriffe sind möglich.');
+          if (wanted.some(line => line.length < 2 || line.length > 500 || /\[private\]/i.test(line))) throw new PageInput('Jeder Begriff braucht 2 bis 500 Zeichen und darf nicht [PRIVATE] enthalten.');
+          await pageRequest('rules', 'POST', data.csrf_token, {values: wanted, revision: data.revision});
+          return 'Gespeichert. Gilt für jede künftige Prüfung.';
+        };
+      }},
+    {id: 'sending', title: 'Senden an Claude', edit: 'Ändern',
+      state: ({value, status}) => [`${status.calls} von ${value.daily_limit} Anfragen in 24 Stunden, Rückfrage bei gelben Hinweisen ${value.confirm_hints ? 'an' : 'aus'}`, status.calls < value.daily_limit ? null : false],
+      build: async ({body}) => {
+        const data = await pageRequest('settings'), limit = node('input', undefined, 'form-control');
+        limit.type = 'number'; limit.min = 1; limit.max = 1000; limit.value = String(data.value.daily_limit);
+        const hints = checkbox('confirm-hints', 'Nachfragen, wenn beim Senden noch gelbe Hinweise offen sind', data.value.confirm_hints);
+        body.append(labelled('daily-limit', 'Höchstens so viele Anfragen in 24 Stunden', limit, 'Schützt vor unerwarteten Kosten. 1 bis 1000.'), hints.label);
+        return async () => {
+          const daily_limit = Number(limit.value);
+          if (!Number.isInteger(daily_limit) || daily_limit < 1 || daily_limit > 1000) throw new PageInput('Bitte eine Zahl von 1 bis 1000 eintragen.');
+          await pageRequest('settings', 'POST', data.csrf_token, {value: {...data.value, daily_limit, confirm_hints: hints.box.checked}});
+          return 'Gespeichert.';
+        };
+      }},
+    {id: 'inbox', title: 'Neue Dokumente vorbereiten', edit: 'Ändern',
+      state: ({value, tags}) => [value.inbox_tag ? `Automatisch bei Tag „${tags.find(tag => tag.id === value.inbox_tag)?.name || `nicht mehr vorhanden, ID ${value.inbox_tag}`}“` : 'Nur, wenn du „Vorschlagen“ wählst', null],
+      build: async ({body}) => {
+        const data = await pageRequest('settings'), {value} = data, tag = node('select', undefined, 'form-select');
+        const known = data.tags.some(entry => entry.id === value.inbox_tag);
+        for (const [id, name] of [['', 'Kein Tag'], ...(value.inbox_tag && !known ? [[value.inbox_tag, `Nicht mehr vorhanden (ID ${value.inbox_tag})`]] : []), ...data.tags.map(entry => [entry.id, entry.name])]) {
+          const option = node('option', name); option.value = String(id); tag.append(option);
+        }
+        tag.value = value.inbox_tag ? String(value.inbox_tag) : '';
+        body.append(labelled('inbox-tag', 'Eingangs-Tag', tag, 'Neue Dokumente mit diesem Tag werden vorab auf dem Server gelesen und maskiert. Gesendet wird erst nach deiner Freigabe. Das Tag bleibt beim Übernehmen von Vorschlägen erhalten.'));
+        return async () => {
+          await pageRequest('settings', 'POST', data.csrf_token, {value: {...value, inbox_tag: tag.value ? Number(tag.value) : null}});
+          return 'Gespeichert.';
+        };
+      }}
+  ];
+  function createPage() {
+    const page = node('section', undefined, 'privacy-bridge-page'); page.id = PAGE; page.setAttribute('aria-labelledby', 'privacy-bridge-page-heading');
+    const heading = node('h3', 'Privacy Bridge'); heading.id = 'privacy-bridge-page-heading'; heading.tabIndex = -1;
+    const overall = node('p', 'Wird geladen …', 'privacy-bridge-overall'); overall.id = 'privacy-bridge-overall'; overall.setAttribute('role', 'status');
+    const list = node('div', undefined, 'privacy-bridge-rows'); list.hidden = true;
+    page.append(heading, node('p', 'Einstellungen für Dokumentvorschläge mit Claude', 'privacy-bridge-note'), overall, list);
+    const rows = pageRows.map(definition => createRow(definition, load));
+    list.append(...rows.map(row => row.element));
+    async function load() {
+      try {
+        const [settings, key] = await Promise.all([pageRequest('settings'), pageRequest('api-key')]), data = {...settings, key};
+        for (const row of rows) row.show(data);
+        const {cloud, write, profile} = data.status;
+        const missing = [!key.source && 'Schlüssel hinterlegen', !profile && 'Personen vollständig prüfen'].filter(Boolean);
+        const off = [!cloud && 'Die Verbindung zu Claude', !write && 'Das Speichern in Paperless'].filter(Boolean);
+        overall.dataset.tone = missing.length || off.length ? 'open' : 'ready';
+        overall.textContent = missing.length ? `Noch zu tun: ${missing.join(' und ')}.`
+          : off.length ? `${off.join(' und ')} ist in der Serverkonfiguration ausgeschaltet.` : 'Alles eingerichtet. Vorschläge sind möglich.';
+        list.hidden = false;
+      } catch (error) {
+        overall.dataset.tone = 'open'; overall.textContent = explain(error, 'Die Einstellungen sind gerade nicht erreichbar. Bitte die Seite neu laden.');
+      }
+    }
+    load(); return page;
+  }
+  function createRow({id, title, edit, save: action = 'Speichern', state, build}, reload) {
+    const element = node('section', undefined, 'privacy-bridge-row'), head = node('div', undefined, 'privacy-bridge-row-head'), text = node('div');
+    const heading = node('h4', title), summary = node('p'), message = node('p', '', 'privacy-bridge-status');
+    heading.id = `privacy-bridge-${id}-heading`; summary.id = `privacy-bridge-${id}-summary`; message.id = `privacy-bridge-${id}-status`; message.setAttribute('role', 'status');
+    const open = button(edit, 'btn btn-outline-secondary', `privacy-bridge-${id}-edit`), form = node('form', undefined, 'privacy-bridge-row-form');
+    open.setAttribute('aria-describedby', heading.id); open.setAttribute('aria-expanded', 'false');
+    form.id = `privacy-bridge-${id}-form`; form.hidden = true; form.autocomplete = 'off'; form.noValidate = true; open.setAttribute('aria-controls', form.id);
+    text.append(heading, summary); head.append(text, open); element.append(head, form, message);
+    const say = (value, tone = '') => { message.textContent = value; message.dataset.tone = tone; };
+    const close = () => { form.hidden = true; form.replaceChildren(); unsaved.delete(id); open.hidden = false; open.setAttribute('aria-expanded', 'false'); open.focus(); };
+    let busy = false;
+    const finish = async (step) => {
       if (busy) return;
-      busy = true; refresh(); say(progress, 'busy');
-      try { const value = await call(method, body); input.value = ''; show(value); say(done(value), 'success'); }
-      catch (error) { say(`${Object.hasOwn(keyErrors, error.code) ? keyErrors[error.code] : 'Der Vorgang wurde nicht bestätigt. Bitte die Seite neu laden und den angezeigten Stand prüfen.'}${Object.hasOwn(keyErrors, error.code) ? ' Der bisherige Schlüssel bleibt unverändert.' : ''}`, 'error'); }
-      finally { busy = false; ask(); refresh(); }
+      busy = true; form.inert = true; say('Wird gespeichert …', 'busy');
+      try { const done = await step(); await reload(); close(); say(done, 'success'); }
+      catch (error) { say(explain(error, 'Der Vorgang wurde nicht bestätigt. Bitte die Seite neu laden und den angezeigten Stand prüfen.'), 'error'); }
+      finally { busy = false; form.inert = false; }
     };
-    input.addEventListener('input', () => { ask(); refresh(); });
-    form.addEventListener('submit', (event) => {
-      event.preventDefault(); const key = input.value.trim();
-      if (key) return change('POST', {key}, 'Schlüssel wird geprüft …', value => value.result === 'unchecked' ? 'Gespeichert, aber nicht geprüft: Der Cloud-Zugriff ist ausgeschaltet.' : 'Schlüssel geprüft und gespeichert. Er gilt ab sofort.');
+    open.addEventListener('click', async () => {
+      if (busy) return;
+      busy = true; open.disabled = true; say('Wird geladen …', 'busy');
+      const body = node('div', undefined, 'privacy-bridge-row-body'), extra = node('div', undefined, 'privacy-bridge-row-extra');
+      const save = button(action, 'btn btn-primary', `privacy-bridge-${id}-save`), cancel = button('Abbrechen', 'btn btn-outline-secondary', `privacy-bridge-${id}-cancel`);
+      const changed = () => { save.disabled = false; unsaved.add(id); if (!busy) say(''); };
+      save.type = 'submit'; save.disabled = true;
+      try {
+        const store = await build({body, extra, changed, finish}), controls = node('div', undefined, 'privacy-bridge-row-controls');
+        for (const name of ['input', 'change']) body.addEventListener(name, changed);
+        form.onsubmit = (event) => { event.preventDefault(); if (!save.disabled) return finish(store); };
+        cancel.addEventListener('click', () => { if (!busy) { close(); say(''); } });
+        controls.append(save, cancel, extra); form.replaceChildren(body, controls);
+        form.hidden = false; open.hidden = true; open.setAttribute('aria-expanded', 'true'); say('');
+        body.querySelector?.('input, textarea, select, summary')?.focus();
+      } catch (error) { say(explain(error, 'Gerade nicht erreichbar. Bitte später erneut versuchen.'), 'error'); }
+      finally { busy = false; open.disabled = false; }
     });
-    remove.addEventListener('click', () => {
-      if (!confirming) { confirming = true; remove.textContent = 'Wirklich entfernen'; say('Der hier gespeicherte Schlüssel wird gelöscht. Ein auf dem NAS hinterlegter Schlüssel gilt danach wieder. Zum Bestätigen erneut klicken.'); return; }
-      return change('DELETE', null, 'Schlüssel wird entfernt …', () => 'Der hier gespeicherte Schlüssel wurde entfernt.');
-    });
-    // Stays hidden for everyone without administrator rights.
-    call('GET').then(value => { csrf = value.csrf_token; show(value); panel.hidden = false; }).catch(error => {
-      if (error.code === 'privacy_administrator' || error.code === 'paperless_permission') return;
-      state.textContent = 'Die Schlüsselverwaltung ist gerade nicht erreichbar. Bitte die Seite neu laden.'; form.hidden = true; panel.hidden = false;
-    });
-    return panel;
+    return {element, show: (data) => { const [value, good] = state(data); summary.textContent = value; summary.dataset.good = String(good); }};
+  }
+  // Leaving with open edits needs a decision, both inside and outside Paperless.
+  document.addEventListener('click', (event) => {
+    const link = event.target instanceof Element ? event.target.closest('a[href]') : null;
+    if (!link || !unsaved.size || !onPage() || link.target === '_blank' || link.closest('#' + PAGE)) return;
+    if (window.confirm('Deine Änderungen an der Privacy Bridge sind noch nicht gespeichert. Seite trotzdem verlassen?')) { unsaved = new Set(); return; }
+    event.preventDefault(); event.stopImmediatePropagation();
+  }, true);
+  window.addEventListener('beforeunload', (event) => { if (unsaved.size && onPage()) event.preventDefault(); });
+  const renderBridge = () => { configurationNotice(); sidebarEntry(); renderPage(); };
+  for (const name of ['hashchange', 'popstate']) window.addEventListener(name, renderBridge);
+  // Angular changes the address without an event, sometimes without redrawing.
+  for (const name of ['pushState', 'replaceState']) {
+    const change = window.history?.[name]; if (!change) continue;
+    window.history[name] = function(...values) { const result = change.apply(this, values); queueMicrotask(renderBridge); return result; };
   }
   document.addEventListener('DOMContentLoaded', () => {
-    configurationNotice();
+    renderBridge();
     renderCorrespondent();
     // Paperless changes the page in bursts; one check per frame is enough.
     let queued=false;
     new MutationObserver(()=>{
       if(queued)return;queued=true;
-      requestAnimationFrame(()=>{queued=false;configurationNotice();renderCorrespondent();});
+      requestAnimationFrame(()=>{queued=false;renderBridge();renderCorrespondent();});
     }).observe(document.body, {childList: true, subtree: true});
   }, {once: true});
 })();

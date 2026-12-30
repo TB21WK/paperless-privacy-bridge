@@ -36,7 +36,7 @@ class FakeClient:
 
 class NativeTests(unittest.TestCase):
     def setUp(self):
-        self.tmp=tempfile.TemporaryDirectory();self.state=b.State(self.tmp.name);self.api=API();self.state.baseline(self.api)
+        self.tmp=tempfile.TemporaryDirectory();self.state=b.State(self.tmp.name);self.api=API();self.state.baseline(self.api,64)
         self.profile={'people':[{'id':name,'values':[name],'reviewed_categories':sorted(b.CATEGORIES)} for name in b.DEFAULT_PEOPLE]}
         self.state.live=l.Workflow(self.state,self.api,l.Policy(True,True,'06f3a7a1-a46d-4fa5-8a67-845ea4196bad'))
         self.client=FakeClient();self.state.live.client=self.client

@@ -97,7 +97,7 @@ class GatewayTests(unittest.TestCase):
             @classmethod
             def now(cls,tz=None):return past
         with patch('bridge.dt.datetime',Clock):
-            self.state.baseline(self.api)
+            self.state.baseline(self.api,64)
             self.state.live=Workflow(self.state,self.api,Policy(True,True,'8e73a986-5abd-435f-8b27-b02450fac4cf'))
         self.api.doc={'id':900,'added':(now-dt.timedelta(minutes=5)).isoformat(),
                       'modified':now.isoformat(),'content':'Synthetic invoice. Issue date 2026-10-14.',

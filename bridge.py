@@ -34,7 +34,7 @@ def stamp(value):
         raise ValueError('timestamp without timezone')
     return result.astimezone(UTC)
 
-class SafeError(Exception):
+class SafeError(PipelineError):
     pass
 
 class NoRedirect(urllib.request.HTTPRedirectHandler):
@@ -164,8 +164,26 @@ class State:
         self.db.executescript('''CREATE TABLE IF NOT EXISTS meta(key TEXT PRIMARY KEY,value TEXT NOT NULL);
         CREATE TABLE IF NOT EXISTS documents(id INTEGER PRIMARY KEY,status TEXT NOT NULL,masked TEXT NOT NULL DEFAULT '',digest TEXT NOT NULL DEFAULT '',proposal TEXT NOT NULL DEFAULT '{}');
         CREATE TABLE IF NOT EXISTS privacy_exclusions(key_sha TEXT PRIMARY KEY,value TEXT NOT NULL,actor TEXT NOT NULL,created TEXT NOT NULL);
-        CREATE TABLE IF NOT EXISTS page_scopes(id INTEGER PRIMARY KEY,source TEXT NOT NULL,masked_digest TEXT NOT NULL);''')
+        CREATE TABLE IF NOT EXISTS page_scopes(id INTEGER PRIMARY KEY,source TEXT NOT NULL,masked_digest TEXT NOT NULL);
+        CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY,value TEXT NOT NULL);''')
         self.db.commit()
+
+    def settings(self):
+        """Maintained in the menu. The inbox tag of an older baseline stays valid
+        until an administrator chooses another one."""
+        manifest = json.loads(self.meta().get('manifest', '{}'))
+        stored = {k: json.loads(v) for k, v in self.db.execute('SELECT key,value FROM settings')}
+        return {'daily_limit': 50, 'confirm_hints': True, 'inbox_tag': manifest.get('tag_id'), **stored}
+
+    def save_settings(self, value):
+        tag = value.get('inbox_tag') if isinstance(value, dict) else None
+        if (not isinstance(value, dict) or set(value) != {'daily_limit', 'confirm_hints', 'inbox_tag'}
+                or type(value['daily_limit']) is not int or not 1 <= value['daily_limit'] <= 1000
+                or type(value['confirm_hints']) is not bool
+                or tag is not None and (type(tag) is not int or not 0 < tag < 2**63)):
+            raise SafeError('invalid_settings')
+        with self.mutex, self.db:
+            self.db.executemany('INSERT OR REPLACE INTO settings VALUES (?,?)', [(k, json.dumps(v)) for k, v in value.items()])
 
     def record_page_scope(self, doc, text):
         self.db.execute('INSERT OR REPLACE INTO page_scopes VALUES (?,?,?)',
@@ -203,10 +221,21 @@ class State:
                         (key,value,actor,dt.datetime.now(UTC).isoformat()))
         return not bool(exists)
 
+    def replace_exclusions(self, values, revision, actor):
+        values = [exclusion_value(v) for v in values if not isinstance(v, str) or v.strip()]
+        if len(values) > 200:
+            raise SafeError('exclusion_limit')
+        with self.mutex, self.db:
+            if revision != self.exclusion_revision():
+                raise SafeError('exclusions_changed_reload')
+            self.db.execute('DELETE FROM privacy_exclusions')
+            for value in values:
+                self.remember_exclusion(value, actor)
+
     def meta(self):
         return dict(self.db.execute('SELECT key,value FROM meta'))
 
-    def baseline(self, api):
+    def baseline(self, api, tag_id=None):
         if self.meta():
             raise SafeError('baseline_already_exists')
         first = api.documents()
@@ -214,13 +243,11 @@ class State:
         ids = sorted(d['id'] for d in first)
         if ids != sorted(d['id'] for d in second):
             raise SafeError('inventory_changed_retry')
-        if 703 not in ids:
-            raise SafeError('expected_document_703_not_visible')
         now = dt.datetime.now(UTC)
         if not api.server_time or abs((now - api.server_time).total_seconds()) > 60:
             raise SafeError('clock_mismatch')
         cutoff = max(now, api.server_time) + dt.timedelta(minutes=2)
-        manifest = {'schema': 1, 'cutoff': cutoff.isoformat(), 'ids': ids, 'max_id': max(ids), 'tag_id': 64, 'origin': api.base}
+        manifest = {'schema': 1, 'cutoff': cutoff.isoformat(), 'ids': ids, 'max_id': max(ids, default=0), 'tag_id': tag_id, 'origin': api.base}
         encoded = json.dumps(manifest, sort_keys=True)
         digest = hashlib.sha256(encoded.encode()).hexdigest()
         # DB is the authoritative atomic snapshot. No partially initialized metadata.
@@ -248,8 +275,11 @@ class State:
         with self.mutex:
             baseline = self.export_manifest()
             known = {r[0] for r in self.db.execute('SELECT id FROM documents WHERE id>?', (baseline['max_id'],))}
+            inbox = self.settings()['inbox_tag']
         if baseline['origin'] != api.base:
             raise SafeError('paperless_origin_changed')
+        if inbox is None:
+            return # No automatic preparation; every document can still be opened by hand.
         docs = api.new_documents(baseline['max_id'])
         server_time = api.server_time
         if not server_time or abs((dt.datetime.now(UTC) - server_time).total_seconds()) > 60:
@@ -271,7 +301,7 @@ class State:
                     self.db.execute('INSERT OR IGNORE INTO documents(id,status) VALUES (?,?)', (i, 'excluded_old_or_uncertain'))
                 continue
             # Missing tag may be a delayed workflow; leave unseen and check later.
-            if 64 not in doc.get('tags', []):
+            if inbox not in doc.get('tags', []):
                 continue
             attempts, due = self.retries.get(i, (0, 0))
             if time.monotonic() < due:
@@ -286,7 +316,7 @@ class State:
                 self.retries[i] = (attempts + 1, time.monotonic() + (min(3600, 60 * 2 ** min(attempts, 6)) if attempts else 0))
                 continue
             self.retries.pop(i, None)
-            if 64 not in current.get('tags', []):
+            if inbox not in current.get('tags', []):
                 continue
             with self.mutex:
                 # A user may have opened the same document in the meantime.
@@ -472,31 +502,63 @@ def profile_revision(profile):
     return hashlib.sha256(json.dumps(profile, sort_keys=True).encode()).hexdigest()
 
 
-def settings_profile(fields, people=DEFAULT_PEOPLE):
-    result = {'people': []}
-    def lines(key):
-        value = fields.get(key, [''])
-        if len(value) != 1 or len(value[0]) > 12000:
+def build_profile(people):
+    """The only way to a stored profile, for the menu and the local page."""
+    def clean(values):
+        if not isinstance(values, list) or len(values) > 400 or not all(isinstance(v, str) for v in values) or sum(map(len, values)) > 12000:
             raise SafeError('invalid_profile_field')
-        items = [normalize(v.strip()) for v in value[0].splitlines() if v.strip()]
+        items = [normalize(v.strip()) for v in values if v.strip()]
         if len(items) > 100 or any(len(v) < 2 or len(v) > 500 or any(ord(c) < 32 for c in v) for v in items):
             raise SafeError('invalid_profile_value')
         return list(dict.fromkeys(items))
+    if not isinstance(people, list) or not people:
+        raise SafeError('invalid_profile_people')
+    result = {'people': []}
     for person in people:
-        groups = {category: lines(person + '_' + category) for category in CATEGORIES}
-        legacy = lines(person + '_legacy')
-        reviewed = []
-        for category in CATEGORIES:
-            checked = fields.get(person + '_reviewed_' + category, [])
-            if checked not in ([], ['yes']):
-                raise SafeError('invalid_review')
-            if checked:
-                reviewed.append(category)
+        if not isinstance(person, dict) or set(person) != {'id', 'groups', 'legacy_values', 'reviewed_categories'}:
+            raise SafeError('invalid_profile_field')
+        groups, reviewed = person['groups'], person['reviewed_categories']
+        if not isinstance(groups, dict) or set(groups) != set(CATEGORIES):
+            raise SafeError('invalid_profile_field')
+        if not isinstance(reviewed, list) or not all(isinstance(c, str) and c in CATEGORIES for c in reviewed):
+            raise SafeError('invalid_review')
+        groups = {category: clean(groups[category]) for category in CATEGORIES}
+        legacy = clean(person['legacy_values'])
         values = list(dict.fromkeys(legacy + [v for group in groups.values() for v in group]))
-        result['people'].append({'id': person, 'groups': groups, 'legacy_values': legacy, 'values': values, 'reviewed_categories': sorted(reviewed)})
+        result['people'].append({'id': person['id'], 'groups': groups, 'legacy_values': legacy, 'values': values, 'reviewed_categories': sorted(set(reviewed))})
+    profile_people(result) # Number and form of the ids.
     if len(json.dumps(result).encode()) > 250000:
         raise SafeError('profile_too_large')
     return result
+
+
+def profile_form(profile):
+    """The editable view; profiles of older versions only have plain values."""
+    people = {p['id']: p for p in profile.get('people') or []}
+    result = []
+    for person in profile_people(profile):
+        data = people.get(person, {})
+        groups = data.get('groups') or {}
+        result.append({'id': person, 'groups': {c: groups.get(c, []) for c in CATEGORIES},
+                       'legacy_values': data.get('legacy_values', data.get('values', []) if not groups else []),
+                       'reviewed_categories': [c for c in data.get('reviewed_categories', []) if c in CATEGORIES]})
+    return result
+
+
+def settings_profile(fields, people=DEFAULT_PEOPLE):
+    def lines(key):
+        value = fields.get(key, [''])
+        if len(value) != 1:
+            raise SafeError('invalid_profile_field')
+        return value[0].splitlines()
+    def checked(key):
+        value = fields.get(key, [])
+        if value not in ([], ['yes']):
+            raise SafeError('invalid_review')
+        return bool(value)
+    return build_profile([{'id': person, 'groups': {c: lines(person + '_' + c) for c in CATEGORIES},
+                           'legacy_values': lines(person + '_legacy'),
+                           'reviewed_categories': [c for c in CATEGORIES if checked(person + '_reviewed_' + c)]} for person in people])
 
 
 def save_profile(directory, profile):
@@ -543,6 +605,28 @@ def validate_proposal(value):
     return json.dumps(value, ensure_ascii=False)
 
 
+class ProfileStore:
+    """Shares the running profile object, so a change applies at once."""
+    def __init__(self, state, profile):
+        self.state, self.profile = state, profile
+
+    def read(self):
+        with self.state.mutex:
+            return {'revision': profile_revision(self.profile), 'people': profile_form(self.profile),
+                    'categories': CATEGORIES, 'complete': profile_complete(self.profile)}
+
+    def replace(self, updated, revision):
+        with self.state.mutex:
+            if revision != profile_revision(self.profile):
+                raise SafeError('profile_changed_reload')
+            save_profile(self.state.directory, updated)
+            self.profile.clear()
+            self.profile.update(updated)
+
+    def save(self, people, revision):
+        self.replace(build_profile(people), revision)
+
+
 def serve(state, api, profile):
     password = Path('/run/secrets/ui_password').read_text().strip()
     if len(password) < 24:
@@ -551,7 +635,7 @@ def serve(state, api, profile):
     csrf = secrets.token_urlsafe(32)
     state.preview = PreviewPipeline(state)
     state.live = LiveWorkflow(state,api,LivePolicy.environment())
-    state.native = NativeBackend(state,api,profile,redact,profile_complete,profile_revision)
+    state.native = NativeBackend(state,api,profile,redact,profile_complete,profile_revision,ProfileStore(state,profile))
     native_enabled = os.getenv('NATIVE_ADAPTER_ENABLED','false') == 'true'
     native_key = Path('/run/secrets/native_bridge_token').read_text().strip() if native_enabled else ''
     if native_enabled and len(native_key)<32:
@@ -771,21 +855,14 @@ def serve(state, api, profile):
                 if self.path=='/exclusions':
                     if set(fields)!={'csrf','revision','values'} or len(fields['values'])!=1:
                         raise SafeError('invalid_exclusion_form')
-                    values=[exclusion_value(v) for v in fields['values'][0].splitlines() if v.strip()]
-                    if len(values)>200:raise SafeError('exclusion_limit')
-                    with state.mutex,state.db:
-                        if fields['revision']!=[state.exclusion_revision()]:raise SafeError('exclusions_changed_reload')
-                        state.db.execute('DELETE FROM privacy_exclusions')
-                        for value in values:state.remember_exclusion(value,'local-admin')
+                    if len(fields['revision'])!=1:raise SafeError('invalid_exclusion_form')
+                    state.replace_exclusions(fields['values'][0].splitlines(),fields['revision'][0],'local-admin')
                     return self.reply(200,'<p>Maskierungsregeln lokal gespeichert. Es wurde nichts an Claude gesendet.</p><a href="/exclusions">Zurück zu den Regeln</a>')
                 if self.path == '/settings':
                     updated = settings_profile(fields, profile_people(profile))
-                    with state.mutex:
-                        if fields.get('revision') != [profile_revision(profile)]:
-                            raise SafeError('profile_changed_reload')
-                        save_profile(state.directory, updated)
-                        profile.clear()
-                        profile.update(updated)
+                    if len(fields.get('revision', [])) != 1:
+                        raise SafeError('profile_changed_reload')
+                    ProfileStore(state, profile).replace(updated, fields['revision'][0])
                     return self.reply(200, '<p>Datenschutzprofil auf dem NAS gespeichert. Gilt ab sofort für neue Dokumente. Betriebsfreigaben bleiben unverändert.</p><a href="/settings">Zurück zu den Einstellungen</a> · <a href="/">Dokumente</a>')
                 if self.path not in ('/live-plan','/live-reconcile','/live-edit') and fields.get('checked') != ['yes']:
                     raise SafeError('review_required')

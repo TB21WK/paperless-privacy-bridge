@@ -25,8 +25,8 @@ services:
     ports:
       - '127.0.0.1:8788:8080'
     volumes:
-      - /volume1/docker/paperless-ai/state:/state
-      - /volume1/docker/paperless-ai/config/privacy.json:/config/privacy.json:ro
+      - ${BRIDGE_DATA:-/volume1/docker/paperless-ai}/state:/state
+      - ${BRIDGE_DATA:-/volume1/docker/paperless-ai}/config/privacy.json:/config/privacy.json:ro
     secrets:
       - paperless_api_token
       - ui_password
@@ -40,12 +40,12 @@ services:
         max-file: '2'
 secrets:
   paperless_api_token:
-    file: /volume1/docker/paperless-ai/secrets/paperless_api_token
+    file: ${BRIDGE_DATA:-/volume1/docker/paperless-ai}/secrets/paperless_api_token
   ui_password:
-    file: /volume1/docker/paperless-ai/secrets/ui_password
+    file: ${BRIDGE_DATA:-/volume1/docker/paperless-ai}/secrets/ui_password
   native_bridge_token:
-    file: /volume1/docker/paperless-ai/secrets/native_bridge_token
+    file: ${BRIDGE_DATA:-/volume1/docker/paperless-ai}/secrets/native_bridge_token
 networks:
   paperless:
     external: true
-    name: paperlessngx_default
+    name: ${PAPERLESS_NETWORK:-paperlessngx_default}

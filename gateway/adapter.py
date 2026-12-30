@@ -23,7 +23,8 @@ STATUSES = {400,401,403,409,423,428,429,500,502,503,504}
 CSRF_CHARS = string.ascii_letters + string.digits
 VERSION = '0.13.1'
 BRIDGE_REASONS = {
-    'api_key_missing':(423,'Es ist kein Anthropic-Schlüssel hinterlegt. Ein Administrator kann ihn in der Paperless-Konfiguration eintragen.'),
+    'api_key_missing':(423,'Es ist kein Anthropic-Schlüssel hinterlegt. Ein Administrator kann ihn in Paperless unter „Privacy Bridge“ eintragen.'),
+    'daily_limit':(429,'Die eingestellte Höchstzahl an Claude-Anfragen in 24 Stunden ist erreicht. Es wurde nichts gesendet. Ein Administrator kann sie in Paperless unter „Privacy Bridge“ ändern.'),
     'save_uncertain':(409,'Die letzte Übernahme wurde nicht bestätigt. Bitte den Dokumentstand prüfen und den Vorgang unter „Vorschlagen“ neu beginnen.'),
     'cloud_uncertain':(409,'Der Ausgang der letzten KI-Anfrage ist unklar. Der Vorgang lässt sich unter „Vorschlagen“ neu beginnen.'),
     'review_outdated':(409,'Das Dokument wurde seit dem letzten KI-Vorschlag geändert. Der Vorgang lässt sich unter „Vorschlagen“ neu beginnen.'),
@@ -185,6 +186,34 @@ class Gateway:
         result={key:value[key] for key in ('result','source','ending')}
         if method=='GET':result['csrf_token'],extra=self.browser_token(headers)
         return Reply.json(result,extra=extra)
+
+    def administration(self, area, method, headers, raw):
+        """Settings menu; every value stays between browser and Bridge."""
+        if method not in ('GET','POST'):deny(405,'method','Methode nicht unterstützt.')
+        account,_=self.account(headers)
+        if account['user'].get('is_superuser') is not True:
+            deny(403,'privacy_administrator','Die Einstellungen dürfen nur Paperless-Administratoren verwalten.')
+        actor=str(account['user']['id']);extra=[];fields={}
+        if method=='POST':
+            self.csrf(headers);fields=decode(raw)
+            expected={'settings':{'value'},'profile':{'people','revision'},'rules':{'values','revision'}}[area]
+            if not isinstance(fields,dict) or set(fields)!=expected:
+                deny(400,'settings_invalid','Ungültige Eingabe. Es wurde nichts gespeichert.')
+        tags=[]
+        if area=='settings':
+            tags=[{'id':v['id'],'name':v['name']} for v in self.catalog('tags',headers)]
+            chosen=fields['value'].get('inbox_tag') if isinstance(fields.get('value'),dict) else None
+            if chosen is not None and chosen not in [v['id'] for v in tags]:
+                deny(400,'settings_invalid','Das gewählte Tag ist nicht vorhanden. Es wurde nichts gespeichert.')
+        value=self.bridge(area+('-read' if method=='GET' else '-save'),None,actor,**fields)
+        if value.get('result')=='changed':
+            deny(409,'settings_changed','Die Angaben wurden inzwischen an anderer Stelle geändert. Es wurde nichts gespeichert.')
+        if value.get('result')=='invalid':
+            deny(400,'settings_invalid','Ungültige Eingabe. Es wurde nichts gespeichert.')
+        if value.get('result')!='ok':deny(503,'bridge_contract','Die lokale Antwort ist nicht kompatibel.')
+        if area=='settings':value['tags']=tags
+        if method=='GET':value['csrf_token'],extra=self.browser_token(headers)
+        return Reply.json(value,extra=extra)
 
     def csrf(self, headers):
         # Authentication is checked separately against Paperless before any
@@ -363,7 +392,7 @@ class Gateway:
                 if not isinstance(action,dict) or action.get('type')!=2 or action.get('remove_all_tags'):continue
                 tags=action.get('remove_tags')
                 if isinstance(tags,list) and all(type(v) is int and v>0 for v in tags):allowed.update(tags)
-        return sorted((allowed&set(doc['tags']))-{64})[:100]
+        return sorted(allowed&set(doc['tags']))[:100]
 
     def preview(self, i, changes, doc, headers):
         if not isinstance(changes,dict):deny(400,'changes','Ungültige Änderungen.')
@@ -443,6 +472,8 @@ class Gateway:
                 deny(503,'paperless_api_contract','Die Berechtigungs-Schnittstelle hat sich geändert.')
             return Reply.json({'ready':True,'api_compatible':True})
         if path=='/privacy-bridge/api-key':return self.api_key(method,headers,raw)
+        if path in ('/privacy-bridge/settings','/privacy-bridge/profile','/privacy-bridge/rules'):
+            return self.administration(path.rsplit('/',1)[1],method,headers,raw)
         if path=='/api/ui_settings/' and method=='GET':
             reply=self.request('paperless','GET',self.request_path(parsed),self.passthrough_credentials(headers))
             if not 200<=reply.status<300:return reply
@@ -507,11 +538,12 @@ class Gateway:
                 deny(400,'save_preview','Ungültige Speicherfreigabe.')
             self.bridge('result',i,actor,snapshot,receipt=body['receipt'])
             changes,display=self.preview(i,body['changes'],doc,headers)
-            allowed=self.workflow_tag_removals(doc,headers)
+            result=self.bridge('prepare-save',i,actor,snapshot,receipt=body['receipt'],changes=changes,
+                               workflow_tag_removals=self.workflow_tag_removals(doc,headers))
+            allowed=result.pop('workflow_tag_removals',[]) # Never the inbox tag.
             if allowed:
                 names={v['id']:v['name'] for v in self.catalog('tags',headers)}
                 display.append({'label':'Bestehende Workflows dürfen entfernen','value':', '.join(names.get(v,'Tag-ID '+str(v)) for v in allowed)})
-            result=self.bridge('prepare-save',i,actor,snapshot,receipt=body['receipt'],changes=changes,workflow_tag_removals=allowed)
             result['preview']=display
             return Reply.json(result)
         match=re.fullmatch(r'/api/documents/([1-9][0-9]{0,18})/?',path)

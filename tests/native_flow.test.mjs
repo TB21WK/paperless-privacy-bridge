@@ -3,8 +3,16 @@ import fs from 'node:fs';
 import vm from 'node:vm';
 import test from 'node:test';
 
+// Several listeners for one event, called together like in a browser.
+class Listeners {
+  all=new Map();
+  set(name,callback){(this.all.get(name) || this.all.set(name,new Set()).get(name)).add(callback);}
+  delete(name,callback){this.all.get(name)?.delete(callback);}
+  has(name){return Boolean(this.all.get(name)?.size);}
+  get(name){return this.has(name)?event=>{for(const callback of [...this.all.get(name)])callback(event);}:undefined;}
+}
 const source=fs.readFileSync(new URL('../native/native.js',import.meta.url),'utf8');
-function harness({approvalStatus=200,cancel=false,trusted=true,saveStatus=200,remember=false,rememberStatus=200,novelCorrespondent=false,metadataStatus=200,manualStatus=200,prepareError=null,preparedText='Synthetic [PRIVATE] invoice',review=null,keyReplies=null,blocked=null,paperlessAi=null}={}) {
+function harness({approvalStatus=200,cancel=false,trusted=true,saveStatus=200,remember=false,rememberStatus=200,novelCorrespondent=false,metadataStatus=200,manualStatus=200,prepareError=null,preparedText='Synthetic [PRIVATE] invoice',review=null,keyReplies=null,blocked=null,paperlessAi=null,confirmHints=false,menu={}}={}) {
   const calls=[];const rawXhrs=[];const views=[];let now=1_000_000,suggested=['Synthetic & Sons'];
   let nativeMenuOpens=0;
   const settle=async()=>{for(let i=0;i<8;i++)await new Promise(setImmediate);};
@@ -47,12 +55,17 @@ function harness({approvalStatus=200,cancel=false,trusted=true,saveStatus=200,re
   const host=new Element('pngx-input-select'),toggle=new Element('button');toggle.click=()=>nativeMenuOpens++;
   const find=(element,id)=>element.id===id && element.isConnected?element:element.children?.map(e=>find(e,id)).find(Boolean);
   const body=new Element('body');body.append(host);
-  const document={documentElement:new Element('html'),cookie:'other=1; csrftoken='+'k'.repeat(32),listeners:new Map(),activeElement:new Element('button'),body,createElement:tag=>new Element(tag),createTextNode:text=>({textContent:text}),getElementById:id=>find(body,id),querySelector:selector=>selector==='h3'?new Element('h3'):selector.startsWith('pngx-input-select')?host:selector.includes('Suggestions dropdown')?toggle:null,addEventListener(name,callback){this.listeners.set(name,callback);},removeEventListener(name){this.listeners.delete(name);}};
+  const document={documentElement:new Element('html'),cookie:'other=1; csrftoken='+'k'.repeat(32),listeners:new Listeners(),activeElement:new Element('button'),body,createElement:tag=>new Element(tag),createTextNode:text=>({textContent:text}),getElementById:id=>find(body,id),querySelector:selector=>selector==='main'?body:selector.startsWith('pngx-input-select')?host:selector.includes('Suggestions dropdown')?toggle:null,addEventListener(name,callback){this.listeners.set(name,callback);},removeEventListener(name,callback){this.listeners.delete(name,callback);}};
   const location={href:'http://privacy.test/documents/709/details',pathname:'/documents/709/details',origin:'http://privacy.test'};
   const original=async(input,init)=>{
     const req=new Request(input instanceof Request?input:new URL(input,location.href),init);
     calls.push({path:new URL(req.url).pathname,origin:new URL(req.url).origin,method:req.method,headers:req.headers,query:new URL(req.url).search});
     if(req.url.endsWith('/api/ui_settings/'))return Response.json({settings:{}},{headers:paperlessAi?{'X-Privacy-Paperless-AI':paperlessAi}:{}});
+    const area=req.url.match(/\/privacy-bridge\/(settings|profile|rules)$/)?.[1];
+    if(area) {
+      if(req.method==='POST')calls.at(-1).payload=await req.json();
+      const [status,value]=menu[area]?.[req.method] || [403,{privacy_stage:'privacy_administrator'}];return Response.json(value,{status});
+    }
     if(req.url.endsWith('/privacy-bridge/api-key')) {
       if(req.method==='POST')calls.at(-1).payload=await req.json();
       const [status,value]=keyReplies[req.method];return Response.json(value,{status});
@@ -76,7 +89,7 @@ function harness({approvalStatus=200,cancel=false,trusted=true,saveStatus=200,re
       if(req.method==='POST' && blocked) {const body=await req.clone().json();if('restart' in body) {calls.at(-1).payload=body;blocked=null;return Response.json({restarted:true});}}
       if(req.method==='GET' && blocked)return Response.json({privacy_stage:blocked},{status:409});
       if(req.method==='GET' && prepareError)return Response.json({privacy:['<b>raw server text</b>'],privacy_stage:prepareError[1]},{status:prepareError[0]});
-      if(req.method==='GET')return Response.json({csrf_token:'c'.repeat(64),review_token:'r'.repeat(43),expires_in:600,text:remember?'Synthetic Confidential42 stays local':preparedText,can_remember_exclusions:!!remember});
+      if(req.method==='GET')return Response.json({csrf_token:'c'.repeat(64),review_token:'r'.repeat(43),expires_in:600,text:remember?'Synthetic Confidential42 stays local':preparedText,can_remember_exclusions:!!remember,confirm_hints:confirmHints});
       calls.at(-1).payload=await req.json();
       if(approvalStatus!==200)return Response.json({privacy:['Synthetic controlled failure']},{status:approvalStatus});
       return Response.json({receipt:'p'.repeat(43)});
@@ -90,8 +103,8 @@ function harness({approvalStatus=200,cancel=false,trusted=true,saveStatus=200,re
     abort(){this.readyState=0;}
     addEventListener(){}
   }
-  const timers=new Set(),windowListeners=new Map();
-  const window={fetch:original,addEventListener:(name,callback)=>windowListeners.set(name,callback),removeEventListener:name=>windowListeners.delete(name)};
+  const timers=new Set(),windowListeners=new Listeners();
+  const window={fetch:original,addEventListener:(name,callback)=>windowListeners.set(name,callback),removeEventListener:(name,callback)=>windowListeners.delete(name,callback)};
   class Clock extends Date {static now(){return now;}}
   vm.runInNewContext(source,{window,document,location,performance:{now:()=>1},URL,Headers,Request,Response,Element,HTMLElement:Element,XMLHttpRequest:XHR,MutationObserver:class{observe(){}},Date:Clock,setTimeout:callback=>{const timer=setImmediate(callback);return timer;},clearTimeout:clearImmediate,setInterval:callback=>{timers.add(callback);return callback;},clearInterval:callback=>timers.delete(callback)});
   if(trusted){const button=new Element('button');button.suggest=true;document.listeners.get('click')({target:button,isTrusted:true});}
@@ -301,7 +314,7 @@ test('leaving the document closes the review without sending',async()=>{
   const h=harness({review:async({dialog})=>{
     h.location.pathname='/documents/710/details';h.windowListeners.get('popstate')();assert.equal(dialog.isConnected,false);
   }});
-  assert.equal((await suggest(h)).status,409);assert.equal(approvals(h).length,0);assert.equal(h.windowListeners.size,0);
+  assert.equal((await suggest(h)).status,409);assert.equal(approvals(h).length,0);assert.equal(h.windowListeners.all.get('popstate').size,1); // Only the settings page keeps listening.
 });
 test('double send and a repeated request share one approval',async()=>{
   const h=harness({review:async({click})=>{click('send');click('send');}});
@@ -317,38 +330,92 @@ test('a new proposal for the same document refreshes the correspondent hint',asy
   assert.equal(h.document.getElementById('privacy-bridge-correspondent').children[0].textContent,'Vorgeschlagener Korrespondent: Neue Firma');
 });
 
-async function keyPage(keyReplies) {
-  const h=harness({keyReplies});h.location.pathname='/config';h.document.listeners.get('DOMContentLoaded')();await h.settle();
-  const ui=id=>h.document.getElementById('privacy-bridge-'+id);
-  return {...h,ui,enter:value=>{ui('key-input').value=value;ui('key-input').listeners.get('input')();},
-    submit:()=>ui('api-key').children.find(e=>e.tag==='form').listeners.get('submit')({preventDefault(){}})};
-}
+const general={result:'ok',value:{daily_limit:50,confirm_hints:true,inbox_tag:null},tags:[{id:7,name:'Eingang'}],status:{cloud:true,write:true,key:true,profile:true,calls:3,people:1,rules:1},csrf_token:'c'.repeat(32)};
 const nasKey=[200,{result:'ok',source:'nas',ending:'abcd',csrf_token:'c'.repeat(32)}];
-test('administrators can store a key and the field is cleared',async()=>{
-  const p=await keyPage({GET:nasKey,POST:[200,{result:'valid',source:'paperless',ending:'wxyz'}]});
-  assert.equal(p.ui('api-key').hidden,false);assert.match(p.ui('key-state').textContent,/auf dem NAS.*…abcd/);
-  assert.equal(p.ui('key-save').disabled,true);p.enter(' sk-ant-synthetic ');await p.submit();
-  const post=p.calls.at(-1);assert.deepEqual(post.payload,{key:'sk-ant-synthetic'});assert.equal(post.headers.get('X-CSRFToken'),'c'.repeat(32));
-  assert.equal(p.ui('key-input').value,'');assert.match(p.ui('key-state').textContent,/…wxyz/);
+async function settingsPage({menu={},keyReplies={GET:nasKey},hash='#privacy-bridge'}={}) {
+  const h=harness({menu:{settings:{GET:[200,general]},...menu},keyReplies});h.location.pathname='/config';h.location.hash=hash;
+  h.document.listeners.get('DOMContentLoaded')();await h.settle();
+  const ui=id=>h.document.getElementById('privacy-bridge-'+id),click=async id=>{ui(id).listeners.get('click')();await h.settle();};
+  return {...h,ui,click,change:id=>ui(id+'-form').children[0].listeners.get('input')(),
+    save:async id=>{await ui(id+'-form').onsubmit({preventDefault(){}});await h.settle();},posts:()=>h.calls.filter(c=>c.method!=='GET')};
+}
+test('the settings are a page with one line per topic and load private values only on demand',async()=>{
+  const p=await settingsPage();assert.equal(p.ui('page').tag,'section');assert.equal(p.document.documentElement.dataset.privacyBridgePage,'open');
+  assert.match(p.ui('overall').textContent,/Alles eingerichtet/);assert.match(p.ui('key-summary').textContent,/Hinterlegt, endet auf …abcd/);
+  assert.match(p.ui('people-summary').textContent,/1 Person, vollständig/);assert.match(p.ui('sending-summary').textContent,/3 von 50/);
+  assert.deepEqual(p.calls.map(c=>c.path).sort(),['/privacy-bridge/api-key','/privacy-bridge/settings']);
+  p.location.hash='';p.windowListeners.get('hashchange')();assert.equal(p.ui('page'),undefined);assert.equal(p.document.documentElement.dataset.privacyBridgePage,undefined);
+});
+test('the page names what is still missing',async()=>{
+  const p=await settingsPage({menu:{settings:{GET:[200,{...general,status:{...general.status,profile:false}}]}},keyReplies:{GET:[200,{...nasKey[1],source:null,ending:''}]}});
+  assert.equal(p.ui('overall').textContent,'Noch zu tun: Schlüssel hinterlegen und Personen vollständig prüfen.');assert.equal(p.ui('key-summary').textContent,'Noch nicht hinterlegt');
+});
+test('nothing is added to the page elsewhere',async()=>{
+  const p=await settingsPage({hash:''});assert.equal(p.ui('page'),undefined);assert.equal(p.calls.length,0);
+});
+test('administrators can store a key and the form closes',async()=>{
+  const p=await settingsPage({keyReplies:{GET:nasKey,POST:[200,{result:'valid',source:'paperless',ending:'wxyz'}]}});
+  await p.click('key-edit');assert.equal(p.ui('key-save').disabled,true);
+  p.ui('key-input').value=' sk-ant-synthetic ';p.change('key');await p.save('key');
+  const [post]=p.posts();assert.deepEqual(post.payload,{key:'sk-ant-synthetic'});assert.equal(post.headers.get('X-CSRFToken'),'c'.repeat(32));
+  assert.equal(p.ui('key-input'),undefined);assert.equal(p.ui('key-form').hidden,true);assert.match(p.ui('key-status').textContent,/Geprüft und gespeichert/);
 });
 test('a refused key keeps the input and explains the cause without server text',async()=>{
-  const p=await keyPage({GET:nasKey,POST:[409,{privacy:['raw server text'],privacy_stage:'api_key_workspace'}]});
-  p.enter('sk-ant-synthetic');await p.submit();
-  assert.match(p.ui('key-status').textContent,/genau einen Arbeitsbereich.*unverändert/);assert.equal(p.ui('key-input').value,'sk-ant-synthetic');
+  const p=await settingsPage({keyReplies:{GET:nasKey,POST:[409,{privacy:['raw server text'],privacy_stage:'api_key_workspace'}]}});
+  await p.click('key-edit');p.ui('key-input').value='sk-ant-synthetic';p.change('key');await p.save('key');
+  assert.match(p.ui('key-status').textContent,/genau einen Arbeitsbereich.*nichts geändert/);assert.equal(p.ui('key-input').value,'sk-ant-synthetic');
 });
-test('removing a key needs a second click',async()=>{
-  const p=await keyPage({GET:[200,{...nasKey[1],source:'paperless'}],DELETE:nasKey});
-  const click=()=>p.ui('key-remove').listeners.get('click')();
-  click();assert.equal(p.calls.length,1);await click();assert.equal(p.calls.at(-1).method,'DELETE');assert.equal(p.ui('key-remove').hidden,true);
+test('removing a key needs a second click and is only offered for a key stored here',async()=>{
+  const p=await settingsPage({keyReplies:{GET:[200,{...nasKey[1],source:'paperless'}],DELETE:nasKey}});
+  await p.click('key-edit');await p.click('key-remove');assert.equal(p.posts().length,0);await p.click('key-remove');assert.deepEqual(p.posts().map(c=>c.method),['DELETE']);
+  const nas=await settingsPage();await nas.click('key-edit');assert.equal(nas.ui('key-remove'),undefined);
 });
-test('a stored key is visible in the empty field and a missing one is not claimed',async()=>{
-  const stored=await keyPage({GET:nasKey});
-  assert.equal(stored.ui('key-input').value||'','');assert.match(stored.ui('key-input').placeholder,/Gespeichert: •+abcd$/);
-  const missing=await keyPage({GET:[200,{...nasKey[1],source:null,ending:''}]});
-  assert.equal(missing.ui('key-input').placeholder,'');assert.match(missing.ui('key-state').textContent,/Kein Schlüssel/);
+test('sending values are checked and leave the inbox tag untouched',async()=>{
+  const value={daily_limit:50,confirm_hints:true,inbox_tag:7};
+  const p=await settingsPage({menu:{settings:{GET:[200,{...general,value}],POST:[200,general]}}});assert.match(p.ui('inbox-summary').textContent,/„Eingang“/);
+  await p.click('sending-edit');p.ui('daily-limit').value='0';p.change('sending');await p.save('sending');
+  assert.match(p.ui('sending-status').textContent,/1 bis 1000/);assert.equal(p.posts().length,0);
+  p.ui('daily-limit').value='20';p.ui('confirm-hints').checked=false;await p.save('sending');
+  assert.deepEqual(p.posts()[0].payload,{value:{daily_limit:20,confirm_hints:false,inbox_tag:7}});
+  await p.click('inbox-edit');p.ui('inbox-tag').value='';p.change('inbox');await p.save('inbox');
+  assert.deepEqual(p.posts()[1].payload,{value:{daily_limit:50,confirm_hints:true,inbox_tag:null}});
 });
-test('other users never see the key panel',async()=>{
-  const p=await keyPage({GET:[403,{privacy_stage:'privacy_administrator'}]});assert.equal(p.ui('api-key').hidden,true);
+test('cancelling discards the edit without a request',async()=>{
+  const p=await settingsPage();await p.click('sending-edit');p.ui('daily-limit').value='20';p.change('sending');await p.click('sending-cancel');
+  assert.equal(p.ui('sending-form').hidden,true);assert.equal(p.ui('sending-edit').hidden,false);assert.equal(p.posts().length,0);
+});
+const peopleReply={result:'ok',categories:{names:'Namen',tax_id:'Steuer-ID'},revision:'one',complete:true,csrf_token:'c'.repeat(32)};
+test('people can be added and one confirmation covers every field',async()=>{
+  const people=[{id:'person-1',groups:{names:['Ute Beispiel'],tax_id:[]},legacy_values:[],reviewed_categories:['names','tax_id']}];
+  const p=await settingsPage({menu:{profile:{GET:[200,{...peopleReply,people}],POST:[200,{...peopleReply,people,complete:false}]}}});
+  await p.click('people-edit');assert.equal(p.ui('person-1-names').value,'Ute Beispiel');assert.equal(p.ui('person-1-reviewed').checked,true);assert.equal(p.ui('person-1-remove').hidden,true);
+  await p.click('add-person');assert.equal(p.ui('person-1-remove').hidden,false);assert.equal(p.ui('person-2-reviewed').checked,false);
+  p.ui('person-2-names').value=' Max Beispiel \n\nM. Beispiel';await p.save('people');
+  assert.deepEqual(p.posts()[0].payload,{revision:'one',people:[people[0],{id:'person-2',groups:{names:['Max Beispiel','M. Beispiel'],tax_id:[]},legacy_values:[],reviewed_categories:[]}]});
+  assert.match(p.ui('people-status').textContent,/fehlen noch/);
+});
+test('a partly reviewed person keeps its marks until everything is confirmed',async()=>{
+  const people=[{id:'person-1',groups:{names:['Ute Beispiel'],tax_id:[]},legacy_values:['Alt 1'],reviewed_categories:['names']}];
+  const p=await settingsPage({menu:{profile:{GET:[200,{...peopleReply,people}],POST:[200,{...peopleReply,people}]}}});
+  await p.click('people-edit');assert.equal(p.ui('person-1-reviewed').checked,false);assert.equal(p.ui('person-1-more').value,'Alt 1');
+  p.change('people');await p.save('people');assert.deepEqual(p.posts()[0].payload.people,people);
+  await p.click('people-edit');const box=p.ui('person-1-reviewed');box.checked=true;p.change('people');await p.save('people');
+  assert.deepEqual(p.posts()[1].payload.people[0].reviewed_categories,['names','tax_id']);
+});
+test('rules changed elsewhere are not overwritten',async()=>{
+  const p=await settingsPage({menu:{rules:{GET:[200,{result:'ok',values:['Alt 1'],revision:'one',csrf_token:'c'.repeat(32)}],POST:[409,{privacy:['raw server text'],privacy_stage:'settings_changed'}]}}});
+  await p.click('rules-edit');p.ui('rules').value='Alt 1\nNeu 2';p.change('rules');await p.save('rules');
+  assert.deepEqual(p.posts()[0].payload,{values:['Alt 1','Neu 2'],revision:'one'});assert.match(p.ui('rules-status').textContent,/an anderer Stelle geändert/);assert.equal(p.ui('rules').value,'Alt 1\nNeu 2');
+});
+test('other users see an explanation instead of settings',async()=>{
+  const p=await settingsPage({menu:{settings:{}}});assert.match(p.ui('overall').textContent,/nur Paperless-Administratoren/);assert.equal(p.ui('key-summary').textContent,'');
+});
+test('leaving with open edits asks first',async()=>{
+  const p=await settingsPage();await p.click('sending-edit');p.change('sending');
+  const answers=[false,true];let asked=0;p.window.confirm=()=>{asked++;return answers.shift();};
+  const link=p.document.createElement('a');link.closest=selector=>selector==='a[href]'?link:null;
+  const go=()=>{let stopped=false;p.document.listeners.get('click')({target:link,preventDefault(){stopped=true;},stopImmediatePropagation(){}});return stopped;};
+  assert.equal(go(),true);assert.equal(go(),false);assert.equal(go(),false);assert.equal(asked,2);
 });
 
 for(const blocked of ['save_uncertain','cloud_uncertain','review_outdated','already_completed'])test(`${blocked} restarts only after a click and still needs text approval`,async()=>{
@@ -367,4 +434,22 @@ test('cancelling the restart question changes nothing',async()=>{
 test('a running step is explained without a restart offer',async()=>{
   const h=harness({blocked:'still_running'});
   assert.match((await (await suggest(h)).json()).privacy[0],/läuft noch ein Vorgang/);assert.equal(h.calls.length,1);
+});
+
+test('open hints need a second deliberate click before sending',async()=>{
+  const h=harness({confirmHints:true,preparedText:'Frau Ute Beispiel, Rechnung',review:async({ui,click,settle})=>{
+    click('send');await settle();assert.equal(approvals(h).length,0);
+    assert.match(ui('status').textContent,/noch lesbar/);assert.equal(ui('send').textContent,'Trotzdem senden');
+    ui('send').listeners.get('click')({detail:2});await settle();assert.equal(approvals(h).length,0);
+    click('mask-hints');assert.equal(ui('send').textContent,'Geprüften Text senden');click('reset');
+    click('send');await settle();assert.equal(approvals(h).length,0);click('send');
+  }});
+  assert.equal((await suggest(h)).status,200);assert.equal(approvals(h).length,1);
+});
+test('a text without hints is sent with one click',async()=>{
+  const h=harness({confirmHints:true});assert.equal((await suggest(h)).status,200);assert.equal(approvals(h).length,1);
+});
+test('a reached limit is not presented as an uncertain request',async()=>{
+  const h=harness({prepareError:[429,'daily_limit']});
+  assert.match((await (await suggest(h)).json()).privacy[0],/keine neue KI-Anfrage gestartet.*Höchstzahl/);
 });
