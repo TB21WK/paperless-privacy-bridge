@@ -38,7 +38,7 @@
   // are never displayed, so nothing unexpected can reach the page.
   const causes = {
     first_page: 'Seite 1 enthält keinen sicher lesbaren Text. Bitte eine durchsuchbare PDF-Fassung hinterlegen.',
-    technical_access: 'Dem technischen Nutzer der Privacy Bridge fehlt das Recht, dieses Dokument anzuzeigen oder zu bearbeiten.',
+    technical_access: 'Der technische Nutzer der Privacy Bridge darf dieses Dokument nicht sehen oder bearbeiten. Bitte ihn im Dokument unter „Berechtigungen“ bei Anzeigen und Bearbeiten eintragen und das Dokument speichern.',
     api_key_missing: 'Es ist kein Anthropic-Schlüssel hinterlegt. Ein Administrator kann ihn in Paperless unter „Privacy Bridge“ eintragen.',
     daily_limit: 'Die eingestellte Höchstzahl an Claude-Anfragen in 24 Stunden ist erreicht. Ein Administrator kann sie in Paperless unter „Privacy Bridge“ ändern.',
     still_running: 'Für dieses Dokument läuft noch ein Vorgang. Bitte kurz warten und erneut versuchen.',

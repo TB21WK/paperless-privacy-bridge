@@ -107,6 +107,17 @@ class SettingsTests(unittest.TestCase):
         # The proposal already paid for stays available.
         self.assertTrue(self.prepare()['cached'])
 
+    def test_document_hidden_from_the_technical_user_is_named_as_such(self):
+        original=self.transport.request
+        def hidden(status):
+            def request(target,method,path,headers,body=None):
+                if path=='/api/documents/900/' and headers.get('Authorization')=='Token '+'t'*40:return self.transport.reply({'detail':'x'},status)
+                return original(target,method,path,headers,body)
+            return request
+        for status,code in ((404,'technical_access'),(403,'technical_access'),(401,'paperless_permission')):
+            self.transport.request=hidden(status);self.denied(code,'GET','/api/documents/900/privacy_review/')
+        self.assertEqual(self.model_calls,0)
+
     def test_limit_is_explained_by_the_gateway(self):
         self.transport.request=lambda target,*a:fixture.Reply.json({'error':'daily_limit'},423)
         with self.assertRaises(Denied) as caught:self.gateway.bridge('approve',900,'7')

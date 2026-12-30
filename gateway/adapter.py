@@ -305,7 +305,12 @@ class Gateway:
 
     def snapshot(self, i, doc, reply):
         technical_headers={'host':INTERNAL_HOST,'authorization':'Token '+self.technical_key()}
-        technical,_=self.api('GET',f'/api/documents/{i}/',technical_headers)
+        try:technical,_=self.api('GET',f'/api/documents/{i}/',technical_headers)
+        except Denied as error:
+            # Paperless answers 404 for documents this account may not see. The
+            # person asking has access, so the message must name the other one.
+            if error.status not in (403,404):raise
+            deny(423,'technical_access','Dem technischen Nutzer fehlt das Recht, dieses Dokument anzuzeigen und zu bearbeiten.')
         # The minimal service account has no UI-settings permission. DRF's
         # document OPTIONS metadata includes PUT only after checking the actual
         # global and object update permissions, without performing a write.

@@ -7,6 +7,7 @@ Technik, Betrieb und Grenzen beschreibt [docs/ARCHITEKTUR.md](docs/ARCHITEKTUR.m
 - Offene gelbe Stellen müssen vor dem Senden bewusst bestätigt werden.
 - Einstellbare Höchstzahl an Claude-Anfragen in 24 Stunden (Standard 50).
 - Eingangs-Tag frei wählbar statt fest vorgegeben; die Erstaufnahme verlangt kein bestimmtes Dokument mehr.
+- Fehlt dem technischen Nutzer das Recht am Dokument, nennt die Meldung ihn statt der eigenen Anmeldung.
 - Datenverzeichnis und Docker-Netz in den Compose-Dateien über `BRIDGE_DATA` und `PAPERLESS_NETWORK` einstellbar.
 
 ## 0.13.1
