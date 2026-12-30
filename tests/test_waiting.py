@@ -63,7 +63,7 @@ class WaitingTests(unittest.TestCase):
 
     def test_running_request_cannot_be_sent_restarted_or_reviewed_again(self):
         review=self.native.prepare(900,'1');refused=[]
-        def cloud(text):
+        def cloud(text,*request):
             for call in (lambda:self.native.prepare(900,'1'),lambda:self.native.restart(900,'1','cloud_uncertain'),
                          lambda:self.native.approve(900,'1',review['review_token'],review['text'])):
                 try:call()

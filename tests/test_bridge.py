@@ -76,7 +76,7 @@ class Tests(unittest.TestCase):
         self.make_new(doc(1,tags=[64]))
         self.assertEqual(self.s.db.execute('SELECT count(*) FROM documents').fetchone()[0],0)
         # Any tag may be chosen later; nothing depends on a fixed ID.
-        self.s.save_settings({'daily_limit':50,'confirm_hints':True,'inbox_tag':7})
+        self.s.save_settings({**self.s.settings(),'inbox_tag':7})
         self.make_new(doc(2,tags=[7]))
         self.assertEqual([r[0] for r in self.s.db.execute('SELECT id FROM documents')],[2])
     def test_pagination_failure_no_commit(self):
@@ -279,7 +279,7 @@ class Tests(unittest.TestCase):
                     self.s.live=b.LiveWorkflow(self.s,self.api,b.LivePolicy(True,True,'1c065c94-7c63-412f-bcea-10f4537e8166'))
                 counts={'send':0,'patch':0}
                 class FakeLiveClient:
-                    def cloud(inner,text):
+                    def cloud(inner,text,*request):
                         counts['send']+=1
                         return {'title':'<script>synthetic</script>','tags':[],'document_type':None,'correspondent':None,'created':None}
                     def patch(inner,i,plan):

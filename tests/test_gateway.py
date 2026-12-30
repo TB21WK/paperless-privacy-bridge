@@ -15,7 +15,8 @@ from unittest.mock import patch
 sys.path.insert(0,str(Path(__file__).parents[1]))
 import bridge as b
 from live import Policy,Workflow
-from native_backend import NativeBackend
+from native_backend import NativeBackend, PUBLIC_CODES
+from pipeline import PipelineError
 from gateway.adapter import Gateway,Reply,Denied,Transport,decode,CSRF_CHARS
 from gateway.server import Server,handler_for
 
@@ -42,6 +43,9 @@ class FixtureTransport:
         self.calls.append((target,method,path,copy.deepcopy(payload),dict(headers)))
         if target=='bridge':
             try:return self.reply(self.native.dispatch(path,payload))
+            except PipelineError as error:
+                if str(error) in PUBLIC_CODES:return self.reply({'error':str(error)},423) # As in bridge.py.
+                return self.reply({'error':'synthetic_guard_rejection'},409)
             except Exception:return self.reply({'error':'synthetic_guard_rejection'},409)
         assert headers.get('Accept') in ('application/json; version=10','application/json; version=11','application/json')
         technical=headers.get('Authorization')=='Token '+'t'*40
@@ -106,8 +110,10 @@ class GatewayTests(unittest.TestCase):
         self.model_calls=0
         outer=self
         class Client:
+            keys=type('Keys',(),{'active':lambda _:('nas',Path('/dev/null'))})()
+            def check_key(self,key,model):return 'valid'
             def key_ready(self):return True
-            def cloud(self,text):
+            def cloud(self,text,*request):
                 outer.model_calls+=1
                 return {'title':'Synthetic invoice title','tags':['Invoice','New synthetic tag'],
                         'document_type':'Invoice','correspondent':'Synthetic Issuer','created':'2026-10-14'}

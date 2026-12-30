@@ -38,7 +38,11 @@ Paperless-Administratoren öffnen die Seite **Privacy Bridge** über die Seitenl
 |---|---|---|
 | Höchstzahl an Anfragen in 24 Stunden | 50 | Weitere Anfragen werden vor dem Senden abgelehnt. Gezählt wird jeder begonnene Aufruf. |
 | Rückfrage bei offenen Hinweisen | an | **Senden** braucht einen zweiten Klick, solange gelbe Hinweise offen sind. |
+| Modell | Claude Haiku 5.5 | Sonnet 5.6 und Opus 5.6 denken vor der Antwort nach, brauchen länger und kosten deutlich mehr. Opus 5.6 verlangt 30 Tage Datenspeicherung bei Anthropic. |
+| Prompt | mitgelieferte Vorgabe | Bestimmt Titel, Tags, Dokumenttyp, Korrespondent und Datum. Höchstens 4.000 Zeichen. |
 | Eingangs-Tag | Tag der Baseline, sonst keines | Neue Dokumente mit diesem Tag werden lokal vorbereitet. |
+
+Vor dem Prompt steht immer ein fester Teil gegen Anweisungen im Dokument und für das Antwortformat. Ein eigener Prompt wird abgelehnt, wenn er Angaben aus „Personen“, eigene Maskierungsregeln, Adressen, Kontaktdaten oder Nummern enthält; reine Feldnamen wie „Kundennummer“ sind erlaubt; geprüft wird beim Speichern und vor jedem Senden. Eine Freigabe gilt nur für das angezeigte Modell und den damaligen Prompt. Ein neu gewähltes Modell fragt die Bridge vorab ohne Dokumentdaten bei Anthropic ab.
 
 Die Werte liegen in der Zustandsdatenbank. Personen und Regeln sind dort für jeden Paperless-Administrator lesbar und gehen ohne HTTPS unverschlüsselt durch das Netz. Die Freigaben für Cloud und Schreiben lassen sich dort nur ansehen; geändert werden sie allein in der Serverkonfiguration.
 

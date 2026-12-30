@@ -25,9 +25,11 @@ VERSION = '0.13.1'
 BRIDGE_REASONS = {
     'api_key_missing':(423,'Es ist kein Anthropic-Schlüssel hinterlegt. Ein Administrator kann ihn in Paperless unter „Privacy Bridge“ eintragen.'),
     'daily_limit':(429,'Die eingestellte Höchstzahl an Claude-Anfragen in 24 Stunden ist erreicht. Es wurde nichts gesendet. Ein Administrator kann sie in Paperless unter „Privacy Bridge“ ändern.'),
+    'request_changed':(409,'Modell oder Prompt wurden inzwischen geändert. Es wurde nichts gesendet. Bitte „Vorschlagen“ erneut wählen.'),
+    'instructions_private':(423,'Der eigene Prompt enthält private Angaben. Es wurde nichts gesendet. Ein Administrator kann ihn in Paperless unter „Privacy Bridge“ ändern.'),
     'save_uncertain':(409,'Die letzte Übernahme wurde nicht bestätigt. Bitte den Dokumentstand prüfen und den Vorgang unter „Vorschlagen“ neu beginnen.'),
     'cloud_uncertain':(409,'Der Ausgang der letzten KI-Anfrage ist unklar. Der Vorgang lässt sich unter „Vorschlagen“ neu beginnen.'),
-    'review_outdated':(409,'Das Dokument wurde seit dem letzten KI-Vorschlag geändert. Der Vorgang lässt sich unter „Vorschlagen“ neu beginnen.'),
+    'review_outdated':(409,'Das Dokument oder die Einstellungen wurden seit dem letzten KI-Vorschlag geändert. Der Vorgang lässt sich unter „Vorschlagen“ neu beginnen.'),
     'already_completed':(409,'Für dieses Dokument wurde bereits ein KI-Vorschlag übernommen. Ein neuer lässt sich unter „Vorschlagen“ anfordern.'),
     'still_running':(409,'Für dieses Dokument läuft noch ein Vorgang.'),
 }
@@ -208,6 +210,11 @@ class Gateway:
         value=self.bridge(area+('-read' if method=='GET' else '-save'),None,actor,**fields)
         if value.get('result')=='changed':
             deny(409,'settings_changed','Die Angaben wurden inzwischen an anderer Stelle geändert. Es wurde nichts gespeichert.')
+        if value.get('result')=='private':
+            # Same form as a refusal, plus the spots for the person typing.
+            return Reply.json({'privacy':['Der Prompt enthält private Angaben. Es wurde nichts gespeichert.'],'privacy_stage':'instructions_private','spots':value.get('spots')},400)
+        if value.get('result')=='model':
+            deny(409,'model_unavailable','Der Schlüssel hat keinen Zugriff auf dieses Modell. Es wurde nichts gespeichert.')
         if value.get('result')=='invalid':
             deny(400,'settings_invalid','Ungültige Eingabe. Es wurde nichts gespeichert.')
         if value.get('result')!='ok':deny(503,'bridge_contract','Die lokale Antwort ist nicht kompatibel.')

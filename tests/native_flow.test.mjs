@@ -330,7 +330,8 @@ test('a new proposal for the same document refreshes the correspondent hint',asy
   assert.equal(h.document.getElementById('privacy-bridge-correspondent').children[0].textContent,'Vorgeschlagener Korrespondent: Neue Firma');
 });
 
-const general={result:'ok',value:{daily_limit:50,confirm_hints:true,inbox_tag:null},tags:[{id:7,name:'Eingang'}],status:{cloud:true,write:true,key:true,profile:true,calls:3,people:1,rules:1},csrf_token:'c'.repeat(32)};
+const prompt={default:'Titel: knapp.',fixed:'Fixed rules.',max:4000};
+const general={result:'ok',value:{daily_limit:50,confirm_hints:true,inbox_tag:null,model:'claude-haiku-5-5',instructions:null},models:[{id:'claude-haiku-5-5',name:'Claude Haiku 5.5'},{id:'claude-opus-5-6',name:'Claude Opus 5.6'}],prompt,tags:[{id:7,name:'Eingang'}],status:{cloud:true,write:true,key:true,profile:true,calls:3,people:1,rules:1},csrf_token:'c'.repeat(32)};
 const nasKey=[200,{result:'ok',source:'nas',ending:'abcd',csrf_token:'c'.repeat(32)}];
 async function settingsPage({menu={},keyReplies={GET:nasKey},hash='#privacy-bridge'}={}) {
   const h=harness({menu:{settings:{GET:[200,general]},...menu},keyReplies});h.location.pathname='/config';h.location.hash=hash;
@@ -371,14 +372,33 @@ test('removing a key needs a second click and is only offered for a key stored h
   const nas=await settingsPage();await nas.click('key-edit');assert.equal(nas.ui('key-remove'),undefined);
 });
 test('sending values are checked and leave the inbox tag untouched',async()=>{
-  const value={daily_limit:50,confirm_hints:true,inbox_tag:7};
+  const value={...general.value,inbox_tag:7};
   const p=await settingsPage({menu:{settings:{GET:[200,{...general,value}],POST:[200,general]}}});assert.match(p.ui('inbox-summary').textContent,/„Eingang“/);
   await p.click('sending-edit');p.ui('daily-limit').value='0';p.change('sending');await p.save('sending');
   assert.match(p.ui('sending-status').textContent,/1 bis 1000/);assert.equal(p.posts().length,0);
   p.ui('daily-limit').value='20';p.ui('confirm-hints').checked=false;await p.save('sending');
-  assert.deepEqual(p.posts()[0].payload,{value:{daily_limit:20,confirm_hints:false,inbox_tag:7}});
+  assert.deepEqual(p.posts()[0].payload,{value:{...value,daily_limit:20,confirm_hints:false}});
   await p.click('inbox-edit');p.ui('inbox-tag').value='';p.change('inbox');await p.save('inbox');
-  assert.deepEqual(p.posts()[1].payload,{value:{daily_limit:50,confirm_hints:true,inbox_tag:null}});
+  assert.deepEqual(p.posts()[1].payload,{value:{...value,inbox_tag:null}});
+});
+test('model and prompt are chosen together and the default prompt stays the default',async()=>{
+  const p=await settingsPage({menu:{settings:{GET:[200,general],POST:[200,general]}}});assert.equal(p.ui('model-summary').textContent,'Claude Haiku 5.5, Standard-Prompt');
+  await p.click('model-edit');assert.equal(p.ui('prompt').value,'Titel: knapp.');assert.match(p.ui('model-help').textContent,/Reicht/);
+  p.ui('model').value='claude-opus-5-6';p.ui('model').listeners.get('change')();assert.match(p.ui('model-help').textContent,/40-mal.*30 Tage/);
+  p.change('model');await p.save('model');assert.deepEqual(p.posts()[0].payload,{value:{...general.value,model:'claude-opus-5-6'}});
+  await p.click('model-edit');p.ui('prompt').value='  ';p.change('model');await p.save('model');assert.match(p.ui('model-status').textContent,/nicht leer/);
+  p.ui('prompt').value=' Titel auf Englisch.\r\nKurz. ';await p.save('model');assert.equal(p.posts()[1].payload.value.instructions,'Titel auf Englisch.\nKurz.');
+  await p.click('model-edit');p.ui('prompt').value='x';await p.click('prompt-default');await p.save('model');assert.equal(p.posts()[2].payload.value.instructions,null);
+});
+test('a refused prompt or model is explained and kept for correction',async()=>{
+  for(const [status,code,expected] of [[400,'instructions_private',/private Angaben/],[409,'model_unavailable',/keinen Zugriff/]]){
+    const p=await settingsPage({menu:{settings:{GET:[200,general],POST:[status,{privacy:['raw server text'],privacy_stage:code}]}}});
+    await p.click('model-edit');p.ui('prompt').value='Mein Text';p.change('model');await p.save('model');
+    assert.match(p.ui('model-status').textContent,expected);assert.equal(p.ui('prompt').value,'Mein Text');
+  }
+  const p=await settingsPage({menu:{settings:{GET:[200,general],POST:[400,{privacy:['raw server text'],privacy_stage:'instructions_private',spots:['Ute','not typed here']}]}}});
+  await p.click('model-edit');p.ui('prompt').value='Gilt für Ute.';p.change('model');await p.save('model');
+  assert.match(p.ui('model-status').textContent,/„Ute“\. Bitte ändern/);assert.doesNotMatch(p.ui('model-status').textContent,/not typed/);
 });
 test('cancelling discards the edit without a request',async()=>{
   const p=await settingsPage();await p.click('sending-edit');p.ui('daily-limit').value='20';p.change('sending');await p.click('sending-cancel');

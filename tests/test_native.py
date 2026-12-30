@@ -31,7 +31,7 @@ class API:
 class FakeClient:
     def __init__(self):self.calls=[]
     def key_ready(self):return True
-    def cloud(self,text):self.calls.append(text);return copy.deepcopy(VALUE)
+    def cloud(self,text,*request):self.calls.append(text);return copy.deepcopy(VALUE)
     def patch(self,*args):raise AssertionError('native workflow must not PATCH via service account')
 
 class NativeTests(unittest.TestCase):

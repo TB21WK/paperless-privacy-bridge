@@ -33,7 +33,7 @@ class PDFTests(unittest.TestCase):
         text=extract_first_page(synthetic_pdf())
         self.assertIn('FIRST PAGE',text)
         self.assertNotIn('SECOND PAGE',text)
-        self.assertNotIn('MUST NEVER',json.dumps(structured_message_request(text,'synthetic-model')))
+        self.assertNotIn('MUST NEVER',json.dumps(structured_message_request(text,'claude-haiku-5-5')))
 
     def test_blank_first_page_never_uses_later_page(self):
         with self.assertRaises(FirstPageError):extract_first_page(synthetic_pdf('','Readable second page'))
@@ -73,9 +73,10 @@ class PDFTests(unittest.TestCase):
         self.assertEqual(proposal(value)['title'],'Dokument')
 
     def test_prompt_separates_subject_and_correspondent(self):
-        request=structured_message_request('Fictional first page','synthetic-model')
-        self.assertIn('do not include the correspondent',request['system'])
-        self.assertIn('without correspondent',request['output_config']['format']['schema']['properties']['title']['description'])
+        request=structured_message_request('Fictional first page','claude-haiku-5-5')
+        self.assertIn('Nenne darin weder Absender noch Korrespondent',request['system'])
+        # The schema stays neutral, so that it never contradicts an own prompt.
+        self.assertEqual(request['output_config']['format']['schema']['properties']['title']['description'],'Document title, at most 128 characters.')
 
 
 class FirstPageReviewTests(unittest.TestCase):

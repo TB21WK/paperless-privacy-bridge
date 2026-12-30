@@ -43,7 +43,7 @@ python3 -m unittest discover -s tests -q
 node --test tests/native_flow.test.mjs
 ```
 
-243 Python-Tests und 55 JavaScript-Flusstests wurden für diesen Stand ausgeführt. Der Prüfdialog wurde mit künstlichen Daten auf einer nachgebildeten Seite in Chrome und WebKit geprüft, die Einstellungsseite in Chrome innerhalb der echten Oberfläche von Paperless 3.4.2. Für 0.9.2 wurde der echte Editor mit künstlichen Daten und simuliertem KI-Dienst einschließlich Speicherung und Backend-Containerersatz unter Paperless 3.4.2 geprüft. Das ist kein Test eines unbekannten zukünftigen Releases.
+252 Python-Tests und 57 JavaScript-Flusstests wurden für diesen Stand ausgeführt. Der Prüfdialog wurde mit künstlichen Daten auf einer nachgebildeten Seite in Chrome und WebKit geprüft, die Einstellungsseite in Chrome innerhalb der echten Oberfläche von Paperless 3.4.2. Für 0.9.2 wurde der echte Editor mit künstlichen Daten und simuliertem KI-Dienst einschließlich Speicherung und Backend-Containerersatz unter Paperless 3.4.2 geprüft. Das ist kein Test eines unbekannten zukünftigen Releases.
 
 ## Grenzen
 

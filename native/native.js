@@ -41,6 +41,8 @@
     technical_access: 'Der technische Nutzer der Privacy Bridge darf dieses Dokument nicht sehen oder bearbeiten. Bitte ihn im Dokument unter „Berechtigungen“ bei Anzeigen und Bearbeiten eintragen und das Dokument speichern.',
     api_key_missing: 'Es ist kein Anthropic-Schlüssel hinterlegt. Ein Administrator kann ihn in Paperless unter „Privacy Bridge“ eintragen.',
     daily_limit: 'Die eingestellte Höchstzahl an Claude-Anfragen in 24 Stunden ist erreicht. Ein Administrator kann sie in Paperless unter „Privacy Bridge“ ändern.',
+    request_changed: 'Modell oder Prompt wurden inzwischen in den Einstellungen geändert. Bitte schließen und „Vorschlagen“ erneut wählen.',
+    instructions_private: 'Der eigene Prompt enthält private Angaben. Ein Administrator kann ihn in Paperless unter „Privacy Bridge“ ändern.',
     still_running: 'Für dieses Dokument läuft noch ein Vorgang. Bitte kurz warten und erneut versuchen.',
     changed: 'Das Dokument wurde inzwischen geändert. Bitte neu laden und erneut prüfen.',
     csrf: 'Die Browserfreigabe ist abgelaufen. Bitte die Seite neu laden.',
@@ -53,7 +55,7 @@
   const restarts = {
     save_uncertain: ['Letzte Übernahme nicht bestätigt', 'Beim letzten Speichern konnte nicht bestätigt werden, ob alle KI-Vorschläge übernommen wurden. Bitte zuerst Titel, Datum, Tags, Dokumenttyp und Korrespondent im Dokument prüfen.', 'Stand geprüft, neu beginnen'],
     cloud_uncertain: ['Letzte Anfrage nicht bestätigt', 'Der Ausgang der letzten Anfrage an Claude ist unklar. Sie wurde möglicherweise schon berechnet.', 'Neu beginnen'],
-    review_outdated: ['Vorschlag veraltet', 'Das Dokument oder das Datenschutzprofil wurde geändert, seit Claude den Vorschlag erstellt hat. Er wird deshalb nicht mehr angeboten.', 'Neu beginnen'],
+    review_outdated: ['Vorschlag veraltet', 'Das Dokument, das Datenschutzprofil, das Modell oder der Prompt wurde geändert, seit Claude den Vorschlag erstellt hat. Er wird deshalb nicht mehr angeboten.', 'Neu beginnen'],
     already_completed: ['Neuen Vorschlag anfordern?', 'Für dieses Dokument wurde bereits ein KI-Vorschlag übernommen.', 'Neuen Vorschlag anfordern',
       'Die übernommenen Angaben bleiben im Dokument, bis du neue speicherst. Ein neuer Vorschlag kostet erneut und wird erst gesendet, wenn du den Text freigibst.']
   };
@@ -94,7 +96,7 @@
       let code;
       try {code=(await response.json())?.privacy_stage;} catch (_) {}
       // Refused before the one-time token was used: certainly nothing was sent.
-      throw new PrivacyStepError(stage === 'approve' && code === 'daily_limit' ? 'prepare' : stage,response.status,code);
+      throw new PrivacyStepError(stage === 'approve' && ['daily_limit', 'request_changed', 'instructions_private'].includes(code) ? 'prepare' : stage,response.status,code);
     }
     try {return await response.json();} catch (_) {throw new PrivacyStepError(stage,502);}
   }
@@ -228,10 +230,13 @@
         cancelled.then(resolve);
         title.textContent = 'Bereinigten Text prüfen';
         const lead = node('p', undefined, 'privacy-bridge-lead');
-        lead.append(node('strong', 'Nur dieser Text'), ' geht nach deinem Klick kostenpflichtig an Claude Haiku 5.5. Entferne vorher alle persönlichen Angaben.');
+        const model = node('span');
+        const showModel = (name) => { model.textContent = typeof name === 'string' && /^Claude [\w. ]{1,30}$/.test(name) ? name : 'Claude'; };
+        showModel(prepared.model);
+        lead.append(node('strong', 'Nur dieser Text'), ' geht nach deinem Klick kostenpflichtig an ', model, '. Entferne vorher alle persönlichen Angaben.');
         const more = node('details', undefined, 'privacy-bridge-more');
         more.append(node('summary', 'Was wird übertragen?'),
-          node('p', 'Übertragen wird ausschließlich der unten sichtbare Text von Seite 1. Nicht übertragen werden Dateien, der Originaltitel, weitere Seiten und RAG-Beispiele. Du kannst Text löschen oder durch [PRIVATE] ersetzen, aber nichts ergänzen.'),
+          node('p', 'Übertragen wird ausschließlich der unten sichtbare Text von Seite 1, zusammen mit dem Prompt aus den Einstellungen. Nicht übertragen werden Dateien, der Originaltitel, weitere Seiten und RAG-Beispiele. Du kannst Text löschen oder durch [PRIVATE] ersetzen, aber nichts ergänzen.'),
           node('p', 'Der Absender muss lesbar bleiben, wenn er als Korrespondent vorgeschlagen werden soll.'));
         header.append(lead, more);
 
@@ -428,7 +433,7 @@
             }
             const old = baseline;
             prepared.review_token = fresh.review_token; prepared.csrf_token = fresh.csrf_token;
-            deadline = fresh.deadline; expired = false; announced = false; locked = false;
+            showModel(fresh.model); deadline = fresh.deadline; expired = false; announced = false; locked = false;
             const same = fresh.text.replace(/\r\n?/g, '\n') === old;
             if (restore || !same) replaceText(fresh.text);
             say(restore || !same ? 'Der Text wurde neu geladen. Bitte vollständig erneut prüfen.' : 'Prüfung erneuert. Deine Änderungen sind erhalten.', 'success');
@@ -785,7 +790,9 @@
     api_key_format: 'Das ist kein gültiger API-Schlüssel. Er beginnt mit „sk-ant-“; Admin-Schlüssel funktionieren hier nicht.',
     api_key_rejected: 'Anthropic hat den Schlüssel abgelehnt. Er ist falsch, abgelaufen, deaktiviert oder ohne Berechtigung.',
     api_key_workspace: 'Der Schlüssel gilt für die ganze Organisation. Bitte in der Claude Console einen Schlüssel für genau einen Arbeitsbereich anlegen.',
-    api_key_model: 'Der Schlüssel hat keinen Zugriff auf Claude Haiku 5.5.',
+    api_key_model: 'Der Schlüssel hat keinen Zugriff auf das gewählte Modell.',
+    model_unavailable: 'Dein Schlüssel hat keinen Zugriff auf dieses Modell. Es wurde nichts gespeichert.',
+    instructions_private: 'Der Prompt enthält private Angaben. Er geht bei jeder Anfrage mit. Es wurde nichts gespeichert.',
     api_key_unavailable: 'Der Schlüssel konnte nicht geprüft werden, weil Anthropic gerade nicht erreichbar ist. Bitte später erneut versuchen.',
     csrf: causes.csrf
   };
@@ -798,7 +805,7 @@
     if (body) headers.set('Content-Type', 'application/json');
     const response = await originalFetch('/privacy-bridge/' + area, {method, credentials: 'same-origin', cache: 'no-store', headers, ...(body ? {body: JSON.stringify(body)} : {})});
     let value = {}; try { value = await response.json(); } catch (_) {}
-    if (!response.ok) { const error = new Error('page'); error.code = value?.privacy_stage; throw error; }
+    if (!response.ok) { const error = new Error('page'); error.code = value?.privacy_stage; error.spots = value?.spots; throw error; }
     return value;
   }
   const lines = (value) => value.split(/\r?\n/).map(line => line.trim()).filter(Boolean);
@@ -822,6 +829,12 @@
   };
   const plainConnection = (what) => location.protocol === 'https:' ? [] : [node('p', `Diese Seite nutzt kein HTTPS: ${what} unverschlüsselt durch dein Netz. Nur im eigenen, vertrauenswürdigen Netz bearbeiten.`, 'privacy-bridge-note privacy-bridge-warning')];
 
+  // Prices per token compared with Haiku; the larger models also think first.
+  const modelNotes = {
+    'claude-haiku-5-5': [' (schnell und günstig)', 'Reicht für die meisten Dokumente.'],
+    'claude-sonnet-5-6': [' (gründlicher)', 'Der Preis je Textmenge ist etwa 20-mal so hoch wie bei Haiku. Denkt vor der Antwort nach, das dauert länger und kostet zusätzlich.'],
+    'claude-opus-5-6': [' (am gründlichsten)', 'Der Preis je Textmenge ist etwa 40-mal so hoch wie bei Haiku. Denkt vor der Antwort nach, das dauert länger und kostet zusätzlich. Anthropic verlangt für dieses Modell, dass Anfragen 30 Tage gespeichert werden.']
+  };
   // Each row shows its state in one line. The form is loaded when it is opened,
   // so private values reach the browser only when somebody wants to edit them.
   const pageRows = [
@@ -895,6 +908,36 @@
           if (wanted.some(line => line.length < 2 || line.length > 500 || /\[private\]/i.test(line))) throw new PageInput('Jeder Begriff braucht 2 bis 500 Zeichen und darf nicht [PRIVATE] enthalten.');
           await pageRequest('rules', 'POST', data.csrf_token, {values: wanted, revision: data.revision});
           return 'Gespeichert. Gilt für jede künftige Prüfung.';
+        };
+      }},
+    {id: 'model', title: 'Modell und Prompt', edit: 'Ändern',
+      state: ({value, models}) => [`${models.find(model => model.id === value.model)?.name || value.model}, ${value.instructions === null ? 'Standard-Prompt' : 'eigener Prompt'}`, null],
+      build: async ({body, extra, changed}) => {
+        const data = await pageRequest('settings'), {value, prompt} = data, model = node('select', undefined, 'form-select');
+        for (const entry of data.models) { const option = node('option', entry.name + (modelNotes[entry.id]?.[0] || '')); option.value = entry.id; model.append(option); }
+        model.value = value.model;
+        const field = labelled('model', 'Modell', model, ' '), note = field.children[2];
+        const describe = () => { note.textContent = modelNotes[model.value]?.[1] || ''; };
+        model.addEventListener('change', describe); describe();
+        const text = area([value.instructions ?? prompt.default], 9); text.maxLength = prompt.max; text.spellcheck = true;
+        const fixed = node('details', undefined, 'privacy-bridge-more');
+        fixed.append(node('summary', 'Was wird immer zusätzlich gesendet?'), node('p', 'Diese Vorgabe schützt vor Anweisungen, die in einem Dokument stehen, und hält die Antwort lesbar. Sie ist nicht änderbar:'), node('p', prompt.fixed));
+        body.append(field, labelled('prompt', 'Prompt', text, 'Sagt Claude, wie Titel, Tags, Dokumenttyp, Korrespondent und Datum aussehen sollen. Geht bei jeder Anfrage mit, deshalb keine persönlichen Angaben eintragen. Der Absender wird immer aus dem Titel entfernt.'), fixed);
+        const standard = button('Standard-Prompt einsetzen', 'btn btn-outline-secondary', 'privacy-bridge-prompt-default');
+        standard.addEventListener('click', () => { text.value = prompt.default; changed(); });
+        extra.append(standard);
+        return async () => {
+          const own = text.value.normalize('NFKC').replace(/\u00ad/g, '').replace(/\r\n?/g, '\n').replace(/\t/g, ' ').trim();
+          if (!own) throw new PageInput('Der Prompt darf nicht leer sein. Mit „Standard-Prompt einsetzen“ holst du die Vorgabe zurück.');
+          if (own.length > prompt.max) throw new PageInput(`Der Prompt darf höchstens ${prompt.max} Zeichen lang sein.`);
+          try { await pageRequest('settings', 'POST', data.csrf_token, {value: {...value, model: model.value, instructions: own === prompt.default ? null : own}}); }
+          catch (error) {
+            // Only what the user has just typed is repeated, never a server text.
+            const spots = error.code === 'instructions_private' && Array.isArray(error.spots) ? error.spots.filter(spot => typeof spot === 'string' && spot && own.includes(spot)) : [];
+            if (!spots.length) throw error;
+            throw new PageInput(`Diese Stellen gelten als private Angaben: ${spots.map(spot => `„${spot}“`).join(', ')}. Bitte ändern oder entfernen, der Prompt geht bei jeder Anfrage mit. Es wurde nichts gespeichert.`);
+          }
+          return 'Gespeichert. Gilt ab der nächsten Anfrage.';
         };
       }},
     {id: 'sending', title: 'Senden an Claude', edit: 'Ändern',

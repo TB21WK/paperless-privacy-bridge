@@ -11,7 +11,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 import uuid
-from pipeline import INTERNAL_HOST, PipelineError, NoRedirect, digest, source_digest, proposal, patch_plan, structured_message_request, parse_message
+from pipeline import INTERNAL_HOST, PipelineError, NoRedirect, digest, source_digest, proposal, patch_plan, structured_message_request, parse_message, DEFAULT_MODEL, DEFAULT_INSTRUCTIONS
 
 from first_page import redaction_only
 
@@ -44,12 +44,11 @@ def safe_failure(error):
         return 'http_'+str(error.code) if type(error.code) is int and 100<=error.code<=599 else 'http_error'
     if isinstance(error,TimeoutError): return 'timeout'
     if isinstance(error,urllib.error.URLError): return 'connection_error'
-    if isinstance(error,PipelineError) and str(error) in {'unexpected_model_response','model_output_truncated','model_refused','model_json_invalid','incomplete_model_response','unexpected_model_content','duplicate_json_key','proposal_schema','proposal_values','proposal_names','proposal_date'}:return str(error)
+    if isinstance(error,PipelineError) and str(error) in {'unexpected_model_response','model_output_truncated','model_refused','model_schema_failed','model_json_invalid','incomplete_model_response','unexpected_model_content','duplicate_json_key','proposal_schema','proposal_values','proposal_names','proposal_date'}:return str(error)
     if isinstance(error,(ValueError,KeyError,TypeError,PipelineError)): return 'invalid_response'
     return 'operation_failed'
 
 
-MODEL='claude-haiku-5-5'
 KEY_SECRET='/run/secrets/anthropic_api_key'
 
 
@@ -94,11 +93,11 @@ class Client:
 
     def key_ready(self):return self.keys.status()['source'] is not None
 
-    def check_key(self,key):
+    def check_key(self,key,model=DEFAULT_MODEL):
         """Read-only model lookup: no document data, no model call, no costs."""
         if not self.policy.cloud:return 'unchecked'
         opener=urllib.request.build_opener(urllib.request.ProxyHandler({}),NoRedirect())
-        request=urllib.request.Request('https://api.anthropic.com/v1/models/'+MODEL,headers={'Accept':'application/json','x-api-key':key,'anthropic-version':'2026-10-21'})
+        request=urllib.request.Request('https://api.anthropic.com/v1/models/'+model,headers={'Accept':'application/json','x-api-key':key,'anthropic-version':'2026-10-21'})
         try:
             with opener.open(request,timeout=15) as response:
                 return 'valid' if json.loads(response.read(1000001)).get('type')=='model' else 'unavailable'
@@ -118,14 +117,14 @@ class Client:
             headers['Accept']='application/json; version=10'
         opener=urllib.request.build_opener(urllib.request.ProxyHandler({}),NoRedirect())
         request=urllib.request.Request(url,data=json.dumps(payload,ensure_ascii=False).encode(),headers=headers,method=method)
-        with opener.open(request,timeout=45) as response:
+        with opener.open(request,timeout=75) as response:
             raw=response.read(1000001)
             if len(raw)>1000000: raise PipelineError('response_large')
             return json.loads(raw)
 
-    def cloud(self,text):
+    def cloud(self,text,model=DEFAULT_MODEL,instructions=DEFAULT_INSTRUCTIONS):
         if not self.policy.cloud: raise PipelineError('cloud_disabled')
-        body=structured_message_request(text,MODEL)
+        body=structured_message_request(text,model,instructions)
         return parse_message(self._request('https://api.anthropic.com/v1/messages','POST',body,self.keys.active()[1],True))
 
     def patch(self,i,plan):
@@ -147,6 +146,7 @@ class Workflow:
         state.db.executescript('''CREATE TABLE IF NOT EXISTS live_meta(key TEXT PRIMARY KEY,value TEXT NOT NULL);
         CREATE TABLE IF NOT EXISTS live_jobs(id INTEGER PRIMARY KEY,phase TEXT NOT NULL,source TEXT NOT NULL,profile TEXT NOT NULL,text TEXT NOT NULL,proposal TEXT NOT NULL DEFAULT '{}',plan TEXT NOT NULL DEFAULT '{}',catalog_hash TEXT NOT NULL DEFAULT '',post_hash TEXT NOT NULL DEFAULT '',error TEXT NOT NULL DEFAULT '');
         CREATE TABLE IF NOT EXISTS live_native_owners(id INTEGER PRIMARY KEY,actor TEXT NOT NULL);
+        CREATE TABLE IF NOT EXISTS live_requests(id INTEGER PRIMARY KEY,request_hash TEXT NOT NULL);
         CREATE TABLE IF NOT EXISTS live_events(seq INTEGER PRIMARY KEY,id INTEGER NOT NULL,action TEXT NOT NULL,at TEXT NOT NULL);''')
         with state.db:
             # A restart never silently repeats an external call.
@@ -240,10 +240,9 @@ class Workflow:
             self.event(i,phase)
 
     def send(self,i,revision,text,profile_hash,complete,sanitize,native_actor=None):
-        self.begin_send(i,revision,text,profile_hash,complete,sanitize,native_actor)
-        self.transmit(i,text)
+        self.transmit(i,text,self.begin_send(i,revision,text,profile_hash,complete,sanitize,native_actor))
 
-    def begin_send(self,i,revision,text,profile_hash,complete,sanitize,native_actor=None):
+    def begin_send(self,i,revision,text,profile_hash,complete,sanitize,native_actor=None,private=None):
         with self.state.mutex:
             if not self.policy.cloud: raise PipelineError('cloud_disabled')
             owner=self.native_owner(i)
@@ -253,15 +252,30 @@ class Workflow:
             self.check_limit()
             if not complete or not isinstance(text,str) or not text.strip() or len(text)>50000 or sanitize(text)!=text:
                 raise PipelineError('text_contains_known_private_values_or_incomplete_profile')
+            request=self.model_request(private or (lambda value:sanitize(value)!=value))
             with self.state.db:
                 self.state.db.execute('UPDATE live_jobs SET text=? WHERE id=?',(text,i))
+                self.state.db.execute('INSERT OR REPLACE INTO live_requests VALUES (?,?)',(i,digest(request)))
             self.claim(i,'cloud_in_flight','text_approved_and_send_started')
+            return request # Later changes to the settings never reach this call.
 
-    def transmit(self,i,text):
+    def model_request(self,private):
+        """Chosen model and prompt. An own prompt leaves with every document, so
+        it must stay free of private values."""
+        value=self.state.settings();own=value['instructions']
+        if own is not None and private(own):raise PipelineError('instructions_private')
+        return value['model'],own or DEFAULT_INSTRUCTIONS
+
+    def request_changed(self,i):
+        row=self.state.db.execute('SELECT request_hash FROM live_requests WHERE id=?',(i,)).fetchone()
+        value=self.state.settings()
+        return bool(row and row[0]!=digest((value['model'],value['instructions'] or DEFAULT_INSTRUCTIONS)))
+
+    def transmit(self,i,text,request):
         # Only after begin_send. The durable claim keeps this document closed,
         # so the lock stays free for every other request while Claude answers.
         try:
-            value=proposal(self.client.cloud(text))
+            value=proposal(self.client.cloud(text,*request))
             with self.state.mutex,self.state.db:
                 self.state.db.execute("UPDATE live_jobs SET phase='metadata_review',proposal=? WHERE id=?",(json.dumps(value,ensure_ascii=False),i))
                 self.event(i,'cloud_response_validated')

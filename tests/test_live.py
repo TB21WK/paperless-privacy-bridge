@@ -25,7 +25,7 @@ class API:
 class FakeClient:
     def __init__(self,api): self.api=api;self.sends=[];self.patches=[]
     def key_ready(self): return True
-    def cloud(self,text): self.sends.append(text);return copy.deepcopy(VALUE)
+    def cloud(self,text,*request): self.sends.append(text);return copy.deepcopy(VALUE)
     def patch(self,i,plan):
         self.patches.append((i,copy.deepcopy(plan)))
         doc=next(d for d in self.api.docs if d['id']==i)
@@ -88,13 +88,13 @@ class LiveTests(unittest.TestCase):
         with self.assertRaises(PipelineError):self.flow.send(900,self.rev(),'Sensitive test value','profile',True,lambda value:'[PRIVATE]')
         self.assertEqual(self.client.sends,[])
     def test_send_claim_is_durable_before_external_call(self):
-        def fake(text):
+        def fake(text,*request):
             self.assertEqual(self.flow.row(900)[1],'cloud_in_flight')
             return copy.deepcopy(VALUE)
         self.client.cloud=fake;self.send()
         self.assertEqual(self.flow.row(900)[1],'metadata_review')
     def test_cloud_timeout_never_retried_and_no_raw_error_saved(self):
-        self.client.cloud=lambda text:(_ for _ in ()).throw(TimeoutError('secret details'))
+        self.client.cloud=lambda text,*request:(_ for _ in ()).throw(TimeoutError('secret details'))
         with self.assertRaises(PipelineError):self.send()
         self.assertEqual(self.flow.row(900)[1],'cloud_uncertain')
         self.assertEqual(self.flow.row(900)[9],'timeout')

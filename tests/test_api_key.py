@@ -83,7 +83,7 @@ class ApiKeyRouteTests(unittest.TestCase):
         fixture.GatewayTests.setUp(self)
         self.keys=l.KeyFile(self.state.directory);self.outcome='valid';self.checked=[]
         client=self.state.live.client;client.keys=self.keys
-        client.check_key=lambda key:self.checked.append(key) or self.outcome
+        client.check_key=lambda key,*model:self.checked.append(key) or self.outcome
         self.patch=patch.object(l,'KEY_SECRET',self.tmp.name+'/missing');self.patch.start()
     def tearDown(self):self.patch.stop();fixture.GatewayTests.tearDown(self)
     def denied(self,code,*args):

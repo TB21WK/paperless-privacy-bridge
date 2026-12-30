@@ -7,14 +7,15 @@ import threading
 import time
 import datetime as dt
 from contextlib import contextmanager, nullcontext
-from pipeline import PipelineError, digest, source_digest, proposal
+from pipeline import MODELS, DEFAULT_INSTRUCTIONS, FIXED_INSTRUCTIONS, MAX_INSTRUCTIONS, PipelineError, digest, source_digest, proposal
 from live import post_digest, valid_key
 from first_page import redaction_only
 
 # Codes that may leave the Bridge so the dialog can name the cause.
 RESTARTABLE=('save_uncertain','cloud_uncertain','review_outdated','already_completed')
 FINISHED=('completed','completed_verified')
-PUBLIC_CODES=('api_key_missing','daily_limit','still_running',*RESTARTABLE)
+REQUEST_CHANGED=-1 # Expiry mark: the approval named another model or prompt.
+PUBLIC_CODES=('api_key_missing','daily_limit','request_changed','instructions_private','still_running',*RESTARTABLE)
 
 class NativeBackend:
     def __init__(self,state,api,profile,redact,complete,revision,profiles=None):
@@ -97,6 +98,8 @@ class NativeBackend:
         if phase in FINISHED:return 'already_completed'
         if phase in ('native_save_in_flight','cloud_in_flight'):return 'still_running'
         if phase in ('text_review','metadata_review') and (row[3]!=self.revision(self.profile) or source_digest(self.state.live.current(i))!=row[2]):return 'review_outdated'
+        # Another model or prompt was chosen: offer a new proposal, never force it.
+        if phase=='metadata_review' and self.state.live.request_changed(i):return 'review_outdated'
         return None
 
     def reopen(self,i,action,new_owner=None):
@@ -153,7 +156,8 @@ class NativeBackend:
             if not self.complete(self.profile): raise PipelineError('profile_or_text_not_ready')
             # Without a key the one-time send would only end as uncertain.
             if row[1]=='text_review' and not self.state.live.client.key_ready():raise PipelineError('api_key_missing')
-            if row[1]=='text_review':self.state.live.check_limit()
+            if row[1]=='text_review':
+                self.state.live.check_limit();self.state.live.model_request(self.spots)
             if row[1]=='text_review':
                 scoped=self.state.has_page_scope(i,row[2])
                 masked,_=self.redact(row[4] if scoped else self.page(i),self.profile)
@@ -174,7 +178,7 @@ class NativeBackend:
                 self.state.db.execute('INSERT OR IGNORE INTO live_native_owners(id,actor) VALUES (?,?)',(i,actor))
                 self.state.db.execute('INSERT INTO native_reviews(token_sha,id,actor,live_revision,expires,consumed,receipt_sha,result_revision) VALUES (?,?,?,?,?,?,?,?)',(self.token_hash(token),i,actor,digest(row),time.time()+600,int(cached),self.token_hash(receipt) if receipt else '',digest(row) if cached else ''))
                 self.state.live.event(i,'native_cached_result_requested' if cached else 'native_review_opened')
-            return {'cached':cached,'receipt':receipt,'review_token':token,'text':'' if cached else row[4],'model':'claude-haiku-5-5','expires_in':600,'confirm_hints':self.state.settings()['confirm_hints']}
+            return {'cached':cached,'receipt':receipt,'review_token':token,'text':'' if cached else row[4],'model':MODELS[self.state.settings()['model']]['name'],'expires_in':600,'confirm_hints':self.state.settings()['confirm_hints']}
 
     def remember(self,i,actor,review_token,text,value):
         self.identity(i,actor)
@@ -204,20 +208,25 @@ class NativeBackend:
                 count=self.state.db.execute('SELECT count(*) FROM privacy_exclusions').fetchone()[0]
             return {'text':masked,'review_token':token,'expires_in':600,'exclusion_count':count,'added':added}
 
+    def sanitize(self,value):return self.redact(value,self.profile)[0]
+    def spots(self,prompt):return self.state.prompt_spots(prompt,self.profile)
+
     def approve(self,i,actor,token,text):
         self.identity(i,actor)
         if not self.state.live.policy.cloud: raise PipelineError('native_cloud_disabled')
         with self.state.mutex:
             key=self.token_hash(token)
             row=self.state.db.execute('SELECT id,actor,live_revision,expires,consumed FROM native_reviews WHERE token_sha=?',(key,)).fetchone()
+            if row and row[:2]==(i,actor) and row[3]==REQUEST_CHANGED and not row[4]:raise PipelineError('request_changed')
             if not row or row[0]!=i or row[1]!=actor or row[3]<time.time() or row[4]: raise PipelineError('review_expired_or_consumed')
             self.state.live.check(i,row[2],self.revision(self.profile),{'text_review'})
-            self.state.live.check_limit() # Before the one-time token is used up.
+            # Before the one-time token is used up.
+            self.state.live.check_limit();self.state.live.model_request(self.spots)
             with self.state.db:
                 self.state.db.execute('UPDATE native_reviews SET consumed=1 WHERE token_sha=?',(key,))
-            self.state.live.begin_send(i,row[2],text,self.revision(self.profile),self.complete(self.profile),lambda value:self.redact(value,self.profile)[0],native_actor=actor)
-        # Claude may take up to 45 seconds; nobody else has to wait for it.
-        self.state.live.transmit(i,text)
+            request=self.state.live.begin_send(i,row[2],text,self.revision(self.profile),self.complete(self.profile),self.sanitize,native_actor=actor,private=self.spots)
+        # Claude may take up to 75 seconds; nobody else has to wait for it.
+        self.state.live.transmit(i,text,request)
         with self.state.mutex:
             result=self.state.live.row(i)
             receipt=secrets.token_urlsafe(32)
@@ -312,7 +321,7 @@ class NativeBackend:
         if path=='/native/api-key-save':
             if not valid_key(body['key']):result='format'
             else:
-                result=client.check_key(body['key'])
+                result=client.check_key(body['key'],self.state.settings()['model'])
                 if result in ('valid','unchecked'):client.keys.save(body['key'])
         elif path=='/native/api-key-remove':client.keys.remove()
         return {'result':result,**client.keys.status()}
@@ -324,10 +333,17 @@ class NativeBackend:
         if not isinstance(body,dict) or set(body)!={'document_id','actor','snapshot'}|fields or body['document_id'] is not None or body['snapshot'] is not None:raise PipelineError('invalid_administration_request')
         self.identity(1,body['actor'])
         result='ok'
+        if operation=='save' and area=='settings':
+            refused=self.refuse_request(body['value'])
+            if refused:return refused
         with self.state.mutex:
             if operation=='save':
                 try:
-                    if area=='settings':self.state.save_settings(body['value'])
+                    if area=='settings':
+                        before=self.state.settings();self.state.save_settings(body['value']);after=self.state.settings()
+                        if any(before[key]!=after[key] for key in ('model','instructions')):
+                            # An open approval named the former model.
+                            with self.state.db:self.state.db.execute('UPDATE native_reviews SET expires=? WHERE consumed=0 AND expires>?',(REQUEST_CHANGED,time.time()))
                     elif area=='profile':self.profiles.save(body['people'],body['revision'])
                     elif not isinstance(body['values'],list):raise PipelineError('invalid_rules')
                     else:self.state.replace_exclusions(body['values'],body['revision'],body['actor'])
@@ -337,9 +353,22 @@ class NativeBackend:
                 values=[r[0] for r in self.state.db.execute('SELECT value FROM privacy_exclusions ORDER BY value')]
                 return {'result':result,'revision':self.state.exclusion_revision(),'values':values}
             live=self.state.live
-            return {'result':result,'value':self.state.settings(),'status':{'cloud':live.policy.cloud,'write':live.policy.write,
+            return {'result':result,'value':self.state.settings(),'models':[{'id':key,'name':model['name']} for key,model in MODELS.items()],
+                    'prompt':{'default':DEFAULT_INSTRUCTIONS,'fixed':FIXED_INSTRUCTIONS,'max':MAX_INSTRUCTIONS},'status':{'cloud':live.policy.cloud,'write':live.policy.write,
                     'key':live.client.key_ready(),'profile':bool(self.complete(self.profile)),'calls':live.recent_calls(),
                     'people':len(self.profile.get('people') or []),'rules':self.state.db.execute('SELECT count(*) FROM privacy_exclusions').fetchone()[0]}}
+
+    def refuse_request(self,value):
+        # Free lookup without document data, and only for a newly chosen model.
+        if not isinstance(value,dict):return None
+        own,model=value.get('instructions'),value.get('model')
+        if isinstance(own,str) and len(own)<=MAX_INSTRUCTIONS and own.strip():
+            # Goes back only to the administrator who has just typed it.
+            spots=self.spots(own)
+            if spots:return {'result':'private','spots':spots[:5]}
+        client=self.state.live.client
+        if not isinstance(model,str) or model not in MODELS or model==self.state.settings()['model'] or not client.key_ready():return None
+        return {'result':'model'} if client.check_key(client.keys.active()[1].read_text().strip(),model)=='model' else None
 
     ADMINISTRATION=tuple('/native/'+area+'-'+operation for area in ('settings','profile','rules') for operation in ('read','save'))
 

@@ -21,7 +21,7 @@ import urllib.parse
 import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-from pipeline import INTERNAL_HOST, PreviewPipeline, digest as pipeline_digest, source_digest, PipelineError
+from pipeline import DEFAULT_MODEL, INTERNAL_HOST, MAX_INSTRUCTIONS, MODELS, PreviewPipeline, digest as pipeline_digest, source_digest, PipelineError
 from live import Policy as LivePolicy, Workflow as LiveWorkflow
 from native_backend import NativeBackend, PUBLIC_CODES
 from first_page import extract_first_page, FirstPageError, MAX_PDF
@@ -146,6 +146,12 @@ class Paperless:
             raise SafeError('document_not_visible')
         return data['results'][0]
 
+def valid_instructions(value):
+    # None keeps the supplied default, also when a later version improves it.
+    return value is None or (isinstance(value, str) and value == normalize(value).strip() and 1 <= len(value) <= MAX_INSTRUCTIONS
+                             and all(c == '\n' or c.isprintable() for c in value))
+
+
 class State:
     def __init__(self, directory):
         self.directory = Path(directory)
@@ -173,11 +179,15 @@ class State:
         until an administrator chooses another one."""
         manifest = json.loads(self.meta().get('manifest', '{}'))
         stored = {k: json.loads(v) for k, v in self.db.execute('SELECT key,value FROM settings')}
-        return {'daily_limit': 50, 'confirm_hints': True, 'inbox_tag': manifest.get('tag_id'), **stored}
+        value = {'daily_limit': 50, 'confirm_hints': True, 'inbox_tag': manifest.get('tag_id'), 'model': DEFAULT_MODEL, 'instructions': None, **stored}
+        # A model that a later version no longer offers must not block sending.
+        return value if value['model'] in MODELS else {**value, 'model': DEFAULT_MODEL}
 
     def save_settings(self, value):
         tag = value.get('inbox_tag') if isinstance(value, dict) else None
-        if (not isinstance(value, dict) or set(value) != {'daily_limit', 'confirm_hints', 'inbox_tag'}
+        if (not isinstance(value, dict) or set(value) != {'daily_limit', 'confirm_hints', 'inbox_tag', 'model', 'instructions'}
+                or not isinstance(value['model'], str) or value['model'] not in MODELS
+                or not valid_instructions(value['instructions'])
                 or type(value['daily_limit']) is not int or not 1 <= value['daily_limit'] <= 1000
                 or type(value['confirm_hints']) is not bool
                 or tag is not None and (type(tag) is not int or not 0 < tag < 2**63)):
@@ -201,6 +211,9 @@ class State:
         # personal-profile revision or invalidate already received proposals.
         values=[r[0] for r in self.db.execute('SELECT value FROM privacy_exclusions ORDER BY key_sha')]
         return dict(profile,additional_values=list(profile.get('additional_values',[]))+values)
+
+    def prompt_spots(self, text, profile):
+        return prompt_spots(text, self.masking_profile(profile))
 
     def exclusion_revision(self):
         rows=self.db.execute('SELECT key_sha,value FROM privacy_exclusions ORDER BY key_sha').fetchall()
@@ -408,6 +421,9 @@ PATTERNS = [re.compile(pattern) for pattern in (
 )]
 
 
+LABELLED = next(p for p in PATTERNS if p.pattern.startswith(r'(?i)\b(?:IBAN|'))
+
+
 def profile_patterns(value):
     """Longer values match anywhere, also inside words joined by OCR. Short
     names would damage ordinary words ("Ute" in "Minute") and need a boundary:
@@ -421,15 +437,37 @@ def profile_patterns(value):
             re.compile(rf'(?:(?<!{letter})|(?<=[a-zäöüß])){re.escape(value.capitalize())}(?:(?!{letter})|(?=[A-ZÄÖÜ]))')]
 
 
+def prompt_spots(text, profile):
+    """What an own prompt must not contain. It is typed, not scanned: a label
+    without a number ("Kundennummer: weglassen") is an instruction, and a name
+    counts as a word of its own, not inside another one ("Klaus" in "Klausel")."""
+    text, spots, letter = normalize(text), [], r'[^\W\d_]'
+    for value in profile.get('additional_values', []):
+        spots += rule_pattern(value).findall(text)
+    for pattern in PATTERNS:
+        spots += [m[0] for m in pattern.finditer(text) if pattern is not LABELLED or sum(c.isdigit() for c in m[0]) >= 4]
+    for person in profile.get('people', []):
+        for value in person.get('values', []):
+            if not isinstance(value, str) or not value.strip():
+                continue
+            literal = r'\s*'.join(re.escape(p) for p in normalize(value).split())
+            spots += re.findall(rf"(?<!{letter}){literal}(?:['’]?s)?(?!{letter})", text, re.I)
+    return list(dict.fromkeys(spot.strip() for spot in spots))
+
+
+def rule_pattern(value):
+    value=exclusion_value(value)
+    pattern=r'\s*'.join(re.escape(p) for p in value.split())
+    if value[0].isalnum():pattern=r'(?<!\w)'+pattern
+    if value[-1].isalnum():pattern+=r'(?!\w)'
+    return re.compile(pattern,re.I)
+
+
 def mask_once(text, profile):
     # Apply remembered literal phrases first: heuristic masking must not split
     # a remembered full phrase and leave one of its private words behind.
     for value in sorted(profile.get('additional_values',[]),key=len,reverse=True):
-        value=exclusion_value(value)
-        pattern=r'\s*'.join(re.escape(p) for p in value.split())
-        if value[0].isalnum():pattern=r'(?<!\w)'+pattern
-        if value[-1].isalnum():pattern+=r'(?!\w)'
-        text=re.sub(pattern,'[PRIVATE]',text,flags=re.I)
+        text=rule_pattern(value).sub('[PRIVATE]',text)
     for pattern in PATTERNS:
         text = pattern.sub('[PRIVATE]', text)
     for person in profile.get('people', []):

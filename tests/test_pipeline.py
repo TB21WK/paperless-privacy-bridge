@@ -50,9 +50,17 @@ class PipelineTests(unittest.TestCase):
                 for value in node:validate(value)
         validate(schema)
         self.assertNotIn('tools',req)
+    def test_larger_models_think_and_every_request_keeps_the_fixed_rules(self):
+        for model in ('claude-sonnet-5-6','claude-opus-5-6'):
+            req=p.structured_message_request('Checked',model,'Titel auf Englisch.')
+            # Switching thinking off is refused by these models.
+            self.assertNotIn('thinking',req);self.assertEqual((req['max_tokens'],req['output_config']['effort']),(8000,'low'))
+            self.assertEqual(req['system'],p.FIXED_INSTRUCTIONS+'\n\nTitel auf Englisch.');self.assertIn('format',req['output_config'])
+        self.assertNotIn('effort',p.structured_message_request('Checked',p.DEFAULT_MODEL)['output_config'])
+        with self.assertRaises(p.PipelineError):p.structured_message_request('Checked','other-model')
     def test_model_failure_categories_do_not_include_response_text(self):
         from live import safe_failure
-        for response,reason in [({'stop_reason':'max_tokens'},'model_output_truncated'),({'stop_reason':'refusal'},'model_refused'),({'stop_reason':'end_turn','content':[{'type':'text','text':'private invalid text'}]},'model_json_invalid')]:
+        for response,reason in [({'stop_reason':'max_tokens'},'model_output_truncated'),({'stop_reason':'refusal'},'model_refused'),({'stop_reason':'schema_enforcement_failed','content':[]},'model_schema_failed'),({'stop_reason':'end_turn','content':[{'type':'text','text':'private invalid text'}]},'model_json_invalid')]:
             with self.assertRaises(p.PipelineError) as caught:p.parse_message(response)
             self.assertEqual(safe_failure(caught.exception),reason)
             self.assertNotIn('private',str(caught.exception))

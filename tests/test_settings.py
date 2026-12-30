@@ -12,7 +12,8 @@ from gateway.adapter import Denied
 from pipeline import PipelineError
 
 SETTINGS,PROFILE,RULES=('/privacy-bridge/'+name for name in ('settings','profile','rules'))
-VALUE={'daily_limit':2,'confirm_hints':False,'inbox_tag':91}
+VALUE={'daily_limit':2,'confirm_hints':False,'inbox_tag':91,'model':'claude-haiku-5-5','instructions':None}
+REVIEW='/api/documents/900/privacy_review/'
 
 
 class SettingsTests(unittest.TestCase):
@@ -31,7 +32,7 @@ class SettingsTests(unittest.TestCase):
 
     def test_defaults_keep_the_tag_of_the_existing_baseline(self):
         value=self.read(SETTINGS)
-        self.assertEqual(value['value'],{'daily_limit':50,'confirm_hints':True,'inbox_tag':64})
+        self.assertEqual(value['value'],{'daily_limit':50,'confirm_hints':True,'inbox_tag':64,'model':'claude-haiku-5-5','instructions':None})
         self.assertEqual(value['status'],{'cloud':True,'write':True,'key':True,'profile':True,'calls':0,'people':3,'rules':0})
         self.assertIn({'id':91,'name':'Invoice'},value['tags']);self.assertEqual(value['csrf_token'],'c'*32)
 
@@ -42,10 +43,75 @@ class SettingsTests(unittest.TestCase):
         self.assertEqual(self.state.settings(),VALUE)
 
     def test_invalid_settings_change_nothing(self):
-        for change in ({'daily_limit':0},{'daily_limit':1001},{'daily_limit':True},{'daily_limit':'5'},{'confirm_hints':1},{'inbox_tag':4711},{'inbox_tag':[91]},{'extra':1}):
+        for change in ({'daily_limit':0},{'daily_limit':1001},{'daily_limit':True},{'daily_limit':'5'},{'confirm_hints':1},{'inbox_tag':4711},{'inbox_tag':[91]},{'model':'claude-other'},{'model':['x']},{'model':None},{'instructions':''},{'instructions':' x'},{'instructions':'x'*4001},{'instructions':'a\x07b'},{'instructions':5},{'extra':1}):
             self.denied('settings_invalid','POST',SETTINGS,{'value':{**VALUE,**change}})
         self.denied('settings_invalid','POST',SETTINGS,{'value':[]});self.denied('settings_invalid','POST',SETTINGS,{})
         self.assertEqual(self.state.db.execute('SELECT count(*) FROM settings').fetchone()[0],0)
+
+    def choose(self,**change):return self.call('POST',SETTINGS,{'value':{**self.state.settings(),**change}})
+    def sent(self):
+        calls=[];original=self.state.live.client.cloud
+        self.state.live.client.cloud=lambda text,*request:(calls.append(request),original(text))[1]
+        return calls
+
+    def test_chosen_model_and_prompt_are_shown_and_used(self):
+        value=self.read(SETTINGS)
+        self.assertEqual([m['name'] for m in value['models']],['Claude Haiku 5.5','Claude Sonnet 5.6','Claude Opus 5.6'])
+        self.assertEqual(b.redact(value['prompt']['default'],self.profile)[0],value['prompt']['default'])
+        calls=self.sent();self.assertEqual(self.prepare()['model'],'Claude Haiku 5.5')
+        self.choose(model='claude-sonnet-5-6',instructions='Titel auf Englisch.\nHöchstens drei Tags.')
+        prepared=self.prepare();self.assertEqual(prepared['model'],'Claude Sonnet 5.6')
+        self.call('POST',REVIEW,{'review_token':prepared['review_token'],'text':prepared['text']})
+        self.assertEqual(calls,[('claude-sonnet-5-6','Titel auf Englisch.\nHöchstens drei Tags.')])
+
+    def test_approval_is_only_valid_for_the_model_and_prompt_shown(self):
+        for change in ({'model':'claude-opus-5-6'},{'instructions':'Anders.'}):
+            prepared=self.prepare();self.choose(**change)
+            self.denied('request_changed','POST',REVIEW,{'review_token':prepared['review_token'],'text':prepared['text']})
+        # Unrelated values leave an open approval valid.
+        prepared=self.prepare();self.choose(daily_limit=9)
+        self.call('POST',REVIEW,{'review_token':prepared['review_token'],'text':prepared['text']});self.assertEqual(self.model_calls,1)
+
+    def test_other_prompt_offers_a_new_proposal_for_the_same_document(self):
+        prepared=self.prepare();self.call('POST',REVIEW,{'review_token':prepared['review_token'],'text':prepared['text']})
+        self.assertTrue(self.prepare()['cached']);self.choose(instructions='Anders.')
+        self.denied('review_outdated','GET',REVIEW);self.call('POST',REVIEW,{'restart':'review_outdated'})
+        self.assertFalse(self.prepare()['cached']);self.assertEqual(self.model_calls,1)
+
+    def test_prompt_with_private_values_is_refused_and_never_sent(self):
+        private=self.profile['people'][0]['values'][0]
+        reply=self.call('POST',SETTINGS,{'value':{**VALUE,'instructions':'Achte auf '+private+' und muster@example.org.'}})
+        value=json.loads(reply.body);self.assertEqual((reply.status,value['privacy_stage']),(400,'instructions_private'))
+        self.assertEqual(sorted(value['spots']),sorted([private,'muster@example.org']))
+        self.assertIsNone(self.state.settings()['instructions'])
+        # A rule added later also blocks an own prompt that was harmless before.
+        self.choose(instructions='Projekt Nordwind beachten.');prepared=self.prepare()
+        self.call('POST',RULES,{'values':['Nordwind'],'revision':self.read(RULES)['revision']})
+        self.denied('instructions_private','POST',REVIEW,{'review_token':prepared['review_token'],'text':prepared['text']})
+        self.denied('instructions_private','GET',REVIEW);self.assertEqual(self.model_calls,0)
+
+    def test_instructions_about_private_fields_are_no_private_values(self):
+        profile={'people':[{'values':['Klaus','Ute','Klaus Beispiel','Musterweg 1']}],'additional_values':['Nordwind']}
+        for text in ('Kundennummer: weglassen','IBAN: nie nennen','Steuer-ID nicht nennen.','Geburtsdatum: nie, höchstens 5 Tags','Versicherungsnummer: nicht in den Titel, maximal 128 Zeichen',
+                     'Kürze jede Klausel auf eine Minute Lesezeit.','Titel: JJJJ-MM-TT Betreff, zum Beispiel 2026-10-14 Rechnung Strom'):
+            self.assertEqual(b.prompt_spots(text,profile),[],text)
+        for text in ('Kundennummer: 4711 0815','IBAN: DE02 1203 0000 0000 2020 51','Geburtsdatum: 1.2.1980','Klaus ist der Vater','Klaus’ Rechnungen','für UTE','Kontakt: a@example.org','Projekt Nordwind','Wir wohnen Musterweg 1','Hauptstraße 5'):
+            self.assertTrue(b.prompt_spots(text,profile),text)
+        # Documents are masked as strictly as before.
+        self.assertEqual(b.redact('Kundennummer: weglassen',self.profile)[0],'[PRIVATE]')
+
+    def test_model_without_access_is_not_saved(self):
+        checked=[];client=self.state.live.client;key=Path(self.tmp.name)/'key';key.write_text('synthetic\n')
+        client.keys=type('Keys',(),{'active':lambda _:('paperless',key)})()
+        client.check_key=lambda key,model:(checked.append((key,model)),'model')[1]
+        self.denied('model_unavailable','POST',SETTINGS,{'value':{**VALUE,'model':'claude-opus-5-6'}})
+        self.assertEqual((checked,self.state.settings()['model']),([('synthetic','claude-opus-5-6')],'claude-haiku-5-5'))
+        self.choose(daily_limit=9);self.assertEqual(len(checked),1) # Unchanged model: no lookup.
+        client.check_key=lambda *_:'unavailable';self.choose(model='claude-opus-5-6');self.assertEqual(self.state.settings()['model'],'claude-opus-5-6')
+
+    def test_model_no_longer_offered_falls_back(self):
+        with self.state.db:self.state.db.execute("INSERT INTO settings VALUES ('model','\"claude-former\"')")
+        self.assertEqual(self.prepare()['model'],'Claude Haiku 5.5')
 
     def test_only_administrators_with_csrf_and_known_origin(self):
         body={SETTINGS:{'value':VALUE},PROFILE:{'people':[],'revision':'x'},RULES:{'values':[],'revision':'x'}}
