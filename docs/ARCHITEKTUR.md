@@ -52,6 +52,8 @@ Die Werte liegen in der Zustandsdatenbank. Personen und Regeln sind dort für je
 
 **Maskierung.** Profilangaben, dauerhafte Regeln und allgemeine Muster (Anschriften, Telefonnummern, Kundennummern und Ähnliches) werden durch `[PRIVATE]` ersetzt. Die Muster sind unvollständig; die manuelle Prüfung bleibt erforderlich.
 
+**Original im Prüfdialog.** Der Browser lädt dieselbe PDF-Fassung wie die Bridge mit den Rechten des angemeldeten Nutzers direkt aus Paperless und zeichnet Seite 1 mit dem mitgelieferten PDF.js (`native/original.mjs`, `native/pdfjs/`). Es gibt keinen Abruf aus dem Internet, und das Bild wird nie gesendet. Das Markieren im Bild wählt nur die passende Stelle im Text aus; maßgeblich bleibt der Text. Als maskiert gilt ein Wort im Bild nur, wenn es sicher nicht mehr im Text steht, sonst ist es grau umrandet. Lässt sich das Original nicht anzeigen, bleibt die Prüfung im Text möglich.
+
 **Profil.** Es enthält eine bis sechs Personen mit eindeutiger Kennung aus Kleinbuchstaben, Ziffern und Bindestrich. Eine Freigabe setzt voraus, dass für jede Person Werte eingetragen und alle Kategorien geprüft sind. Personen werden auf dieser Seite verwaltet. Nach einer Änderung müssen offene Vorschläge neu begonnen werden.
 
 **Dauerhafte Regeln.** Paperless-Administratoren speichern sie im Prüfdialog (2–500 Zeichen, höchstens 200 Regeln). Sie gelten wörtlich, ohne Beachtung von Groß-/Kleinschreibung und mit flexiblen Leerzeichen, für alle künftigen Prüfungen. Verwaltet werden sie auf der Seite **Privacy Bridge**.

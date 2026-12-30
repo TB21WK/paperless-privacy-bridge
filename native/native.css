@@ -60,19 +60,47 @@
 .privacy-bridge-bar-text { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .privacy-bridge-tools { display: flex; flex: none; gap: .5rem; min-height: 2rem; }
 .privacy-bridge-under { display: flex; gap: .5rem 1rem; align-items: center; justify-content: space-between; min-height: 2.9rem; padding-top: .4rem; }
-.privacy-bridge-under > button { flex: none; }
 .privacy-bridge-legend { display: flex; flex-wrap: wrap; gap: .35rem 1.1rem; margin: 0; padding: 0; list-style: none; font-size: .875rem; line-height: 1.5; }
 .privacy-bridge-legend span { padding: .05rem .35rem; border-radius: .2rem; font-weight: 600; }
 .privacy-bridge-unseen,
 .privacy-bridge-status[data-tone="unseen"] { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .privacy-bridge-expiry { display: flex; flex-wrap: wrap; gap: .5rem .75rem; align-items: center; padding-top: .5rem; font-variant-numeric: tabular-nums; }
 
+/* Original and text side by side, on narrow screens one at a time. */
+.privacy-bridge-with-original { width: min(88rem, calc(100vw - 2rem)); }
+.privacy-bridge-main > .privacy-bridge-panes { display: grid; flex: 1 1 26rem; grid-template: minmax(0, 1fr) / minmax(0, 1fr); gap: 1rem; min-height: 11rem; }
+.privacy-bridge-with-original .privacy-bridge-panes { flex-basis: 48rem; }
+.privacy-bridge-views { display: flex; margin-bottom: .6rem; }
+.privacy-bridge-views > button { flex: 1 1 0; }
+.privacy-bridge-views > button:first-child { border-start-end-radius: 0; border-end-end-radius: 0; }
+.privacy-bridge-views > button:last-child { margin-left: -1px; border-start-start-radius: 0; border-end-start-radius: 0; }
+.privacy-bridge-views > [aria-pressed="true"] { --bs-btn-bg: var(--pb-soft); font-weight: 600; }
+.privacy-bridge-original-note { padding-top: .5rem; font-size: .875rem; }
+.privacy-bridge-original { overflow: auto; border: 1px solid var(--pb-border); border-radius: .4rem; outline: 0; background: var(--bs-tertiary-bg, #f1f3f5); }
+.privacy-bridge-original > p { padding: 1rem; color: var(--pb-muted); }
+.privacy-bridge-panes[data-view="original"] > .privacy-bridge-editor,
+.privacy-bridge-panes[data-view="text"] > .privacy-bridge-original { display: none; }
+@media (min-width: 64rem) {
+  .privacy-bridge-with-original .privacy-bridge-panes { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+  .privacy-bridge-with-original .privacy-bridge-panes > .privacy-bridge-editor { display: grid; }
+  .privacy-bridge-with-original .privacy-bridge-panes > .privacy-bridge-original { display: block; }
+  .privacy-bridge-views { display: none; }
+}
+/* The page stays white paper in dark mode, so its marks keep fixed colours. */
+.privacy-bridge-paper { position: relative; background: #fff; touch-action: pan-y pinch-zoom; user-select: none; -webkit-user-select: none; }
+.privacy-bridge-original[data-zoom="large"] > .privacy-bridge-paper { width: max(175%, 52rem); touch-action: pan-x pan-y pinch-zoom; }
+.privacy-bridge-paper > canvas { display: block; width: 100%; height: auto; }
+.privacy-bridge-word { position: absolute; border-radius: .15rem; cursor: pointer; }
+.privacy-bridge-word:hover { background: rgba(13, 110, 253, .14); }
+.privacy-bridge-word.privacy-bridge-masked { background: rgba(25, 135, 84, .42); cursor: default; }
+.privacy-bridge-word.privacy-bridge-hint { background: rgba(255, 176, 0, .42); }
+.privacy-bridge-word.privacy-bridge-unsure { outline: 1px dashed #555b61; cursor: default; }
+.privacy-bridge-word.privacy-bridge-picked { background: rgba(13, 110, 253, .3); outline: 2px solid #0a58ca; }
+
 /* Mirror and textarea share one grid cell and must keep identical metrics. */
-.privacy-bridge-main > .privacy-bridge-editor {
+.privacy-bridge-editor {
   position: relative;
   display: grid;
-  flex: 1 1 26rem;
-  min-height: 11rem;
   overflow: auto;
   border: 1px solid var(--pb-border);
   border-radius: .4rem;
@@ -122,6 +150,7 @@
 .privacy-bridge-alert { padding: .75rem 1rem; border: 1px solid var(--pb-danger); border-radius: .4rem; }
 
 .privacy-bridge-editor:focus-within,
+.privacy-bridge-original:focus-visible,
 .privacy-bridge-dialog button:focus-visible,
 .privacy-bridge-dialog summary:focus-visible { outline: 3px solid currentColor; outline-offset: 2px; }
 
@@ -152,7 +181,7 @@
 @media (max-height: 34rem) {
   .privacy-bridge-dialog { overflow-y: auto; }
   .privacy-bridge-main { flex: none; overflow: visible; }
-  .privacy-bridge-main > .privacy-bridge-editor { flex: none; height: 70vh; }
+  .privacy-bridge-main > .privacy-bridge-panes { flex: none; height: 70vh; }
 }
 @media (prefers-reduced-motion: reduce) {
   .privacy-bridge-status[data-tone="busy"]::before { animation: none; }

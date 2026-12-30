@@ -7,6 +7,14 @@ from pathlib import Path
 from gateway.adapter import Denied, Gateway, Reply
 
 
+PDFJS='/privacy-bridge/pdfjs-6.5.438/'
+ASSETS={'/privacy-bridge/native.js':('native.js','text/javascript'),
+        '/privacy-bridge/native.css':('native.css','text/css'),
+        '/privacy-bridge/original.mjs':('original.mjs','text/javascript'),
+        **{PDFJS+name:('pdfjs/'+name,'text/javascript' if name.endswith('.mjs') else 'application/wasm')
+           for name in ('pdf.min.mjs','pdf.worker.min.mjs','jbig2.wasm','openjpeg.wasm','qcms_bg.wasm')}}
+
+
 def handler_for(gateway):
     class Handler(BaseHTTPRequestHandler):
         protocol_version='HTTP/1.1'
@@ -37,11 +45,12 @@ def handler_for(gateway):
                 raw=self.rfile.read(int(length))
                 if len(raw)!=int(length):
                     raise Denied(400,'incomplete_body','Unvollständige Anfrage.')
-                asset={'/privacy-bridge/native.js':('native.js','text/javascript'),
-                       '/privacy-bridge/native.css':('native.css','text/css')}.get(self.path)
+                asset=ASSETS.get(self.path)
                 if asset and self.command=='GET':
                     path=Path(__file__).parent/'assets'/asset[0]
-                    reply=Reply(200,path.read_bytes(),[('Content-Type',asset[1]),('Cache-Control','no-store')])
+                    # Only the versioned library never changes under its path.
+                    cache='public, max-age=31536000, immutable' if self.path.startswith(PDFJS) else 'no-store'
+                    reply=Reply(200,path.read_bytes(),[('Content-Type',asset[1]),('Cache-Control',cache)])
                 else:
                     if self.command in ('POST','PATCH','PUT') and self.headers.get('Content-Type','').split(';',1)[0].strip().lower()!='application/json':
                         raise Denied(415,'content_type','JSON-Anfrage erforderlich.')

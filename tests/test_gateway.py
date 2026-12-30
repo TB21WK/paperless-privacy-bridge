@@ -7,6 +7,7 @@ from pathlib import Path
 import sys
 import tempfile
 import http.client
+import shutil
 import socket
 import threading
 import unittest
@@ -18,7 +19,7 @@ from live import Policy,Workflow
 from native_backend import NativeBackend, PUBLIC_CODES
 from pipeline import PipelineError
 from gateway.adapter import Gateway,Reply,Denied,Transport,decode,CSRF_CHARS
-from gateway.server import Server,handler_for
+from gateway.server import ASSETS,PDFJS,Server,handler_for
 
 
 class FixtureTransport:
@@ -469,6 +470,20 @@ class GatewayHttpTests(unittest.TestCase):
         response=self.client.getresponse();value=json.loads(response.read())
         self.assertEqual(response.status,200);self.assertEqual(len(value['review_token']),43)
         self.assertEqual(self.model_calls,0);self.assertEqual(self.transport.writes,[])
+
+    def test_page_assets_are_complete_local_and_only_the_library_is_cached(self):
+        native=Path(__file__).resolve().parents[1]/'native'
+        module=(native/'original.mjs').read_text()
+        self.assertIn("'"+PDFJS+"'",module);self.assertNotRegex(module,r'https?://')
+        dockerfile=(native.parent/'gateway/Dockerfile').read_text()
+        with tempfile.TemporaryDirectory() as folder:
+            assets=Path(folder)/'assets';shutil.copytree(native,assets)
+            with patch('gateway.server.__file__',str(Path(folder)/'server.py')):
+                for path,(name,kind) in ASSETS.items():
+                    self.assertIn('native/pdfjs/' if name.startswith('pdfjs/') else 'native/'+name,dockerfile)
+                    self.client.request('GET',path);response=self.client.getresponse();body=response.read()
+                    self.assertEqual((response.status,response.getheader('Content-Type')),(200,kind));self.assertEqual(body,(native/name).read_bytes())
+                    self.assertEqual('immutable' in response.getheader('Cache-Control'),name.startswith('pdfjs/'))
 
     def test_duplicate_host_header_rejected_before_auth_or_model(self):
         with socket.create_connection(('127.0.0.1',self.server.server_port),timeout=3) as sock:

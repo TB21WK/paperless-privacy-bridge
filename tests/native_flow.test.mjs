@@ -106,7 +106,7 @@ function harness({approvalStatus=200,cancel=false,trusted=true,saveStatus=200,re
   const timers=new Set(),windowListeners=new Listeners();
   const window={fetch:original,addEventListener:(name,callback)=>windowListeners.set(name,callback),removeEventListener:(name,callback)=>windowListeners.delete(name,callback)};
   class Clock extends Date {static now(){return now;}}
-  vm.runInNewContext(source,{window,document,location,performance:{now:()=>1},URL,Headers,Request,Response,Element,HTMLElement:Element,XMLHttpRequest:XHR,MutationObserver:class{observe(){}},Date:Clock,setTimeout:callback=>{const timer=setImmediate(callback);return timer;},clearTimeout:clearImmediate,setInterval:callback=>{timers.add(callback);return callback;},clearInterval:callback=>timers.delete(callback)});
+  vm.runInNewContext(source,{window,document,location,AbortController,performance:{now:()=>1},URL,Headers,Request,Response,Element,HTMLElement:Element,XMLHttpRequest:XHR,MutationObserver:class{observe(){}},Date:Clock,setTimeout:callback=>{const timer=setImmediate(callback);return timer;},clearTimeout:clearImmediate,setInterval:callback=>{timers.add(callback);return callback;},clearInterval:callback=>timers.delete(callback)});
   if(trusted){const button=new Element('button');button.suggest=true;document.listeners.get('click')({target:button,isTrusted:true});}
   return {window,document,location,calls,views,XHR,rawXhrs,timers,windowListeners,settle,advance:seconds=>{now+=seconds*1000;for(const tick of [...timers])tick();},suggest:names=>{suggested=names;},nativeMenuOpens:()=>nativeMenuOpens};
 }

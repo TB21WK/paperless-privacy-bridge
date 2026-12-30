@@ -264,11 +264,14 @@
           entry.append(node('span', name, cls), ' ' + meaning);
           legend.append(entry);
         }
-        under.append(legend, reset);
+        const zoom = button('Vergrößern', 'btn btn-sm btn-outline-secondary', 'privacy-bridge-zoom'); zoom.hidden = true;
+        const extras = node('div', undefined, 'privacy-bridge-tools'); extras.append(zoom, reset);
+        under.append(legend, extras);
         const more = node('details', undefined, 'privacy-bridge-more');
         more.append(node('summary', 'Was wird übertragen?'),
           node('p', 'Nur der sichtbare Text von Seite 1, zusammen mit dem Prompt aus den Einstellungen. Nicht übertragen werden Dateien, der Originaltitel, weitere Seiten und RAG-Beispiele. Statt maskierter Stellen sieht Claude nur [PRIVATE].'),
           node('p', 'Gelb markiert wird nur, was automatisch auffällt. Alles ohne Farbe wird so gesendet, wie es dasteht. Du kannst Text löschen oder maskieren, aber nichts ergänzen.'),
+          node('p', 'Im Original markierst du mit einem Klick auf ein Wort oder durch Ziehen. Das Bild selbst wird nie gesendet. Bei Scans zählt der erkannte Text: Er kann vom Bild abweichen.'),
           node('p', 'Der Absender muss lesbar bleiben, wenn er als Korrespondent vorgeschlagen werden soll.'));
         if (canRemember) more.append(node('p', '„Immer maskieren“ speichert den markierten Text zusätzlich als lokale Regel für alle künftigen Dokumente.'));
 
@@ -282,11 +285,21 @@
         text.setAttribute('autocapitalize', 'off');
         text.setAttribute('aria-describedby', 'privacy-bridge-help privacy-bridge-legend');
         editor.append(mirror, text);
+        // Page 1 next to the text, on narrow screens one of both at a time.
+        const original = node('div', undefined, 'privacy-bridge-original'); original.id = 'privacy-bridge-original'; original.tabIndex = -1;
+        original.setAttribute('role', 'group'); original.setAttribute('aria-label', 'Original, Seite 1. Mit der Tastatur bitte im Text markieren.');
+        const panes = node('div', undefined, 'privacy-bridge-panes'); panes.append(original, editor);
+        const views = node('div', undefined, 'privacy-bridge-views');
+        views.setAttribute('role', 'group'); views.setAttribute('aria-label', 'Ansicht');
+        const showOriginal = button('Original', 'btn btn-sm btn-outline-secondary', 'privacy-bridge-view-original');
+        const showText = button('Text für Claude', 'btn btn-sm btn-outline-secondary', 'privacy-bridge-view-text');
+        views.append(showOriginal, showText);
+        const note = node('p', undefined, 'privacy-bridge-original-note'); note.id = 'privacy-bridge-original-note'; note.hidden = true;
         const expiry = node('div', undefined, 'privacy-bridge-expiry'); expiry.hidden = true;
         const expiryText = node('span');
         const renew = button('Prüfung erneuern', 'btn btn-sm btn-outline-secondary', 'privacy-bridge-renew');
         expiry.append(expiryText, renew);
-        main.replaceChildren(bar, label, editor, expiry, under, more);
+        main.replaceChildren(bar, views, label, panes, note, expiry, under, more);
         controls.replaceChildren(cancel);
         const send = button('Geprüften Text senden', 'btn btn-primary', 'privacy-bridge-send');
         controls.append(send);
@@ -304,6 +317,36 @@
         };
         const plural = (count, one, many) => `${count} ${count === 1 ? one : many}`;
         let foreign = null;
+        // `picking`: the last selection came from the page, so keep the focus
+        // there instead of opening the keyboard for the text on touch screens.
+        let sheet = null, view = 'original', picking = false, anchor = null;
+        const wide = () => Boolean(window.matchMedia?.('(min-width: 64rem)').matches);
+        const textShown = () => view === 'text' || wide();
+        const focusWork = () => (picking || !textShown() ? original : text).focus({preventScroll: true});
+        const setView = (value) => {
+          view = panes.dataset.view = value;
+          zoom.hidden = !sheet || !(value === 'original' || wide());
+          showOriginal.setAttribute('aria-pressed', String(value === 'original')); showText.setAttribute('aria-pressed', String(value === 'text'));
+        };
+        const paintSelection = () => {
+          if (!sheet) return;
+          const selected = selection();
+          sheet.words.forEach((word, index) => {
+            const {state, start, end} = sheet.spots[index], open = state === 'open';
+            const inside = open && selected && start < selected.end && end > selected.start;
+            word.element.className = `privacy-bridge-word${state === 'masked' ? ' privacy-bridge-masked' : state === 'unsure' ? ' privacy-bridge-unsure' : ''}${open && hints.some(hint => start < hint.end && end > hint.start) ? ' privacy-bridge-hint' : ''}${inside ? ' privacy-bridge-picked' : ''}`;
+          });
+        };
+        const paintPage = () => {
+          if (!sheet) return;
+          const found = sheet.locate(sheet.words.map(word => word.text), text.value);
+          sheet.spots = found.words;
+          const unsure = found.words.filter(word => word.state === 'unsure').length;
+          note.hidden = !found.missing && !unsure;
+          note.textContent = found.missing ? `${plural(found.missing, 'Textteil wird', 'Textteile werden')} gesendet, ${found.missing === 1 ? 'ist' : 'sind'} im Original aber nicht zu finden. Bitte den Text für Claude lesen.`
+            : unsure ? 'Grau umrandete Stellen sind nicht sicher zugeordnet. Bitte im Text für Claude prüfen.' : '';
+          paintSelection();
+        };
         const refreshButtons = () => {
           const selected = selection(), frozen = busy || locked;
           mask.disabled = frozen || !maskable(selected);
@@ -323,6 +366,7 @@
             ? `${stepping ? `Stelle ${hints.indexOf(current) + 1} von ${hints.length}` : 'Markiert'}: „${selected.value.replace(/\s+/g, ' ').slice(0, 200)}“`
             : hints.length ? `${plural(hints.length, 'gelbe Stelle ist', 'gelbe Stellen sind')} vielleicht persönlich.`
             : 'Keine gelben Stellen. Bitte trotzdem alles lesen und Persönliches markieren.';
+          paintSelection();
         };
         const render = () => {
           const value = text.value, marks = placeholders(value);
@@ -337,6 +381,7 @@
           mirror.replaceChildren(...parts, value.slice(at) + '\n');
           current = null; accepted = false; send.textContent = 'Geprüften Text senden';
           text.setAttribute('aria-invalid', String(foreign !== null));
+          paintPage();
           refreshButtons();
         };
         const problem = () => foreign !== null ? `Nur löschen oder maskieren: „${foreign.slice(0, 40)}“ steht so nicht im ursprünglichen Text.`
@@ -354,16 +399,24 @@
         // insertText keeps the browser's own undo history intact, but takes
         // seconds for very long ranges. Those are replaced directly instead.
         const insert = (start, end, value) => {
-          text.focus(); text.setSelectionRange(start, end);
-          const quick = Math.max(end - start, value.length) <= 8000;
+          const typed = !picking && textShown();
+          if (typed) text.focus(); text.setSelectionRange(start, end);
+          const quick = typed && Math.max(end - start, value.length) <= 8000;
           if (!quick || !document.execCommand?.(value ? 'insertText' : 'delete', false, value)) text.setRangeText(value, start, end, 'end');
+        };
+        const reveal = () => {
+          if (current) editor.scrollTop = current.element.offsetTop - editor.clientHeight / 2;
+          const spot = current || selection();
+          const word = spot && sheet?.words.find((_, index) => sheet.spots[index].state === 'open' && sheet.spots[index].start < spot.end && sheet.spots[index].end > spot.start);
+          if (!word) return;
+          original.scrollTop = word.element.offsetTop - original.clientHeight / 2;
+          original.scrollLeft = word.element.offsetLeft - original.clientWidth / 2;
         };
         const select = (hint) => {
           if (current?.element) current.element.className = 'privacy-bridge-hint';
           current = hint; hint.element.className = 'privacy-bridge-hint privacy-bridge-current';
           text.setSelectionRange(hint.start, hint.end);
-          editor.scrollTop = hint.element.offsetTop - editor.clientHeight / 2;
-          refreshButtons();
+          refreshButtons(); reveal();
         };
         next.addEventListener('click', () => {
           if (next.disabled) return;
@@ -382,7 +435,7 @@
           insert(first, last, replacement); edited();
           const position = selected.start; // Continue from here, not from the end.
           const following = fromHint && (hints.find(hint => hint.start >= position) || hints[0]);
-          if (following) { select(following); mask.focus(); }
+          if (following) { select(following); mask.focus(); } else focusWork();
           const message = problem();
           say(message || `${plural(spots.length, 'Stelle', 'Stellen')} maskiert.${following ? ' Die nächste gelbe Stelle ist ausgewählt.' : ''}`, message ? 'error' : 'success');
         });
@@ -399,14 +452,14 @@
           let replacement = '', at = first;
           for (const spot of spots) { replacement += value.slice(at, spot.start) + PLACEHOLDER; at = spot.end; }
           insert(first, last, replacement); edited();
-          text.setSelectionRange(0, 0); editor.scrollTop = 0; refreshButtons(); text.focus();
+          text.setSelectionRange(0, 0); editor.scrollTop = original.scrollTop = 0; refreshButtons(); focusWork();
           const message = problem();
           say(message || `${plural(count, 'Stelle', 'Stellen')} maskiert. Bitte trotzdem den ganzen Text lesen; auch der Absender kann betroffen sein.`, message ? 'error' : 'success');
         });
         reset.addEventListener('click', () => {
           if (reset.disabled) return;
           insert(0, text.value.length, baseline); edited();
-          text.setSelectionRange(0, 0); editor.scrollTop = 0; refreshButtons(); text.focus();
+          text.setSelectionRange(0, 0); editor.scrollTop = original.scrollTop = 0; refreshButtons(); focusWork();
           say('Deine Änderungen wurden zurückgesetzt.');
         });
         remember.addEventListener('click', async () => {
@@ -422,7 +475,7 @@
             if (closed) return;
             prepared.review_token = result.review_token;
             deadline = actions.deadline(asked, result.expires_in); expired = false; announced = false;
-            locked = false; busy = false; replaceText(result.text); tick(); text.focus();
+            locked = false; busy = false; replaceText(result.text); tick(); focusWork();
             say('Regel lokal gespeichert und angewendet. Bitte den gesamten Text erneut prüfen. Andere Schreibweisen separat markieren.', 'success');
           } catch (_) {
             busy = false; if (closed) return;
@@ -446,13 +499,13 @@
             prepared.review_token = fresh.review_token; prepared.csrf_token = fresh.csrf_token;
             showModel(fresh.model); deadline = fresh.deadline; expired = false; announced = false; locked = false;
             const same = fresh.text.replace(/\r\n?/g, '\n') === old;
-            if (restore || !same) replaceText(fresh.text);
+            if (restore || !same) { replaceText(fresh.text); loadOriginal(); }
             say(restore || !same ? 'Der Text wurde neu geladen. Bitte vollständig erneut prüfen.' : 'Prüfung erneuert. Deine Änderungen sind erhalten.', 'success');
           } catch (error) {
             if (!closed) say(stepError(error).message, 'error');
           } finally {
             busy = false; renew.disabled = false;
-            if (!closed) { tick(); refreshButtons(); if (expiry.hidden) text.focus(); }
+            if (!closed) { tick(); refreshButtons(); if (expiry.hidden) focusWork(); }
           }
         });
         const tick = () => {
@@ -464,6 +517,67 @@
           if (left && left <= 120 && !announced) { announced = true; say('Die Prüfung läuft in Kürze ab. Du kannst sie ohne Verlust deiner Änderungen erneuern.'); }
           if (!left && !expired) { expired = true; refreshButtons(); say('Die Prüfung ist abgelaufen. Bitte erneuern; deine Änderungen bleiben erhalten.', 'error'); }
         };
+        const wordAt = (event) => {
+          const element = document.elementFromPoint(event.clientX, event.clientY)?.closest('.privacy-bridge-word');
+          return element && original.contains(element) ? Number(element.dataset.word) : null;
+        };
+        // Like a highlighter: always one run of text, exactly what is shown.
+        const pick = (from, to) => {
+          const run = sheet.spots.slice(Math.min(from, to), Math.max(from, to) + 1).filter(spot => spot.state === 'open');
+          if (!run.length) return;
+          if (current?.element) current.element.className = 'privacy-bridge-hint';
+          current = null; picking = true;
+          text.setSelectionRange(Math.min(...run.map(spot => spot.start)), Math.max(...run.map(spot => spot.end)));
+          refreshButtons();
+        };
+        original.addEventListener('pointerdown', (event) => {
+          if (!sheet || busy || locked || event.button) return;
+          anchor = wordAt(event); if (anchor === null) return;
+          const {state} = sheet.spots[anchor];
+          if (state === 'masked') say('Diese Stelle ist schon maskiert.');
+          else if (state === 'unsure') say('Diese Stelle ist nicht sicher zugeordnet. Bitte im Text für Claude markieren.');
+          else { say(''); pick(anchor, anchor); }
+        });
+        original.addEventListener('pointermove', (event) => {
+          if (anchor === null || !event.buttons) return;
+          const word = wordAt(event); if (word !== null) pick(anchor, word);
+        });
+        for (const name of ['pointerup', 'pointercancel']) listen(window, name, () => { anchor = null; });
+        for (const name of ['pointerdown', 'keydown']) text.addEventListener(name, () => { picking = false; });
+        showOriginal.addEventListener('click', () => { setView('original'); reveal(); });
+        zoom.addEventListener('click', () => {
+          const large = original.dataset.zoom !== 'large';
+          original.dataset.zoom = large ? 'large' : ''; zoom.textContent = large ? 'Ganze Seite' : 'Vergrößern'; reveal();
+        });
+        showText.addEventListener('click', () => { setView('text'); picking = false; reveal(); });
+
+        let loading = null;
+        const loadOriginal = async () => {
+          loading?.abort(); const run = loading = new AbortController();
+          sheet = null; note.hidden = true; setView('original'); panes.dataset.original = 'loading'; views.hidden = false;
+          dialog.classList?.add('privacy-bridge-with-original');
+          original.replaceChildren(node('p', 'Original wird geladen …'));
+          try {
+            const {openOriginal, locate} = await import('/privacy-bridge/original.mjs');
+            const {canvas, words} = await openOriginal(id, actions.headers, run.signal, originalFetch);
+            if (closed || run.signal.aborted) return;
+            const paper = node('div', undefined, 'privacy-bridge-paper');
+            canvas.setAttribute('role', 'img'); canvas.setAttribute('aria-label', 'Seite 1 des Originals');
+            words.forEach((word, index) => {
+              word.element = node('span', undefined, 'privacy-bridge-word'); word.element.dataset.word = index;
+              for (const side of ['left', 'top', 'width', 'height']) word.element.style[side] = `${(word[side] * 100).toFixed(3)}%`;
+            });
+            paper.append(canvas, ...words.map(word => word.element)); original.replaceChildren(paper);
+            sheet = {words, locate}; panes.dataset.original = 'ready'; paintPage(); setView(view); reveal();
+          } catch (_) {
+            if (closed || run.signal.aborted) return;
+            // The text alone is enough to review; it never depends on the page.
+            sheet = null; panes.dataset.original = 'none'; views.hidden = true; setView('text');
+            dialog.classList?.remove('privacy-bridge-with-original');
+            note.textContent = 'Das Original lässt sich hier nicht anzeigen. Bitte im Text prüfen.'; note.hidden = false;
+          }
+        };
+        cleanups.push(() => loading?.abort());
         const interval = setInterval(tick, 1000); cleanups.push(() => clearInterval(interval));
         text.addEventListener('input', edited);
         const selectionChanged = () => { if (phase === 'review') refreshButtons(); };
@@ -489,7 +603,7 @@
           say('Text wird an Claude gesendet. Das kann einige Sekunden dauern …', 'busy'); cancel.focus();
           resolve(text.value);
         });
-        render(); say(''); show(); text.focus({preventScroll: true}); text.setSelectionRange(0, 0); editor.scrollTop = 0; tick();
+        loadOriginal(); render(); say(''); show(); focusWork(); text.setSelectionRange(0, 0); editor.scrollTop = 0; tick();
       });
     }
     async function fail(error) {
@@ -561,7 +675,7 @@
           receipts.set(id, {receipt: prepared.receipt, csrf: prepared.csrf_token});
           return prepared.receipt;
         }
-        const text = await view.review(prepared, {prepare, deadline,
+        const text = await view.review(prepared, {prepare, deadline, headers,
           remember: (review_token, text, value) => post(`/api/documents/${id}/privacy_exclusion/`, prepared.csrf_token, {review_token, text, value}, 'remember')});
         if (text === CANCELLED) throw new PrivacyStepError('cancel', 409);
         const value = await post(path, prepared.csrf_token, {review_token: prepared.review_token, text}, 'approve');

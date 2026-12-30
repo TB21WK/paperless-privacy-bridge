@@ -7,7 +7,7 @@ Lokale Datenschutzprüfung und manuell freigegebene KI-Vorschläge für Paperles
 ## Ablauf
 
 1. Ein beliebiges berechtigtes Dokument im vorhandenen Paperless-Editor öffnen und **Vorschlagen** wählen.
-2. Den ausschließlich aus Seite 1 gewonnenen, lokal maskierten Text vollständig prüfen und verbliebene persönliche Angaben entfernen. Erst die ausdrückliche Textfreigabe erlaubt einen Claude-Aufruf.
+2. Den ausschließlich aus Seite 1 gewonnenen, lokal maskierten Text neben dem Original vollständig prüfen und verbliebene persönliche Angaben entfernen. Erst die ausdrückliche Textfreigabe erlaubt einen Claude-Aufruf.
 3. Vorschläge für Titel, Tags, Dokumenttyp, Korrespondent und Ausstellungsdatum prüfen und auswählen.
 4. Die gewählten Änderungen im Editor prüfen und mit dem normalen Speichern-Knopf übernehmen. Eigentümer bleiben erhalten; bestehende ausdrücklich bekannte Workflow-Tag-Entfernungen bleiben berücksichtigt.
 
@@ -40,10 +40,10 @@ Eine bestehende Live-Bridge nicht mit dem gesperrten Grundgerüst allein neu erz
 ```sh
 python3 -m pip install --require-hashes -r requirements.txt
 python3 -m unittest discover -s tests -q
-node --test tests/native_flow.test.mjs
+node --test tests/native_flow.test.mjs tests/original_page.test.mjs
 ```
 
-252 Python-Tests und 58 JavaScript-Flusstests wurden für diesen Stand ausgeführt. Der Prüfdialog wurde mit künstlichen Daten auf einer nachgebildeten Seite in Chrome geprüft, die Einstellungsseite in Chrome innerhalb der echten Oberfläche von Paperless 3.4.2. Für 0.9.2 wurde der echte Editor mit künstlichen Daten und simuliertem KI-Dienst einschließlich Speicherung und Backend-Containerersatz unter Paperless 3.4.2 geprüft. Das ist kein Test eines unbekannten zukünftigen Releases.
+253 Python-Tests und 64 JavaScript-Tests wurden für diesen Stand ausgeführt. Der Prüfdialog wurde mit künstlichen Daten auf einer nachgebildeten Seite in Chrome geprüft, die Einstellungsseite in Chrome innerhalb der echten Oberfläche von Paperless 3.4.2. Für 0.9.2 wurde der echte Editor mit künstlichen Daten und simuliertem KI-Dienst einschließlich Speicherung und Backend-Containerersatz unter Paperless 3.4.2 geprüft. Das ist kein Test eines unbekannten zukünftigen Releases.
 
 ## Grenzen
 

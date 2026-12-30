@@ -104,6 +104,8 @@ def main():
             time.sleep(1)
         status,body=request('http://127.0.0.1:8777/privacy-bridge/native.js')
         if status!=200 or b'privacy_exclusion' not in body or b'privacy-bridge-remember' not in body or b'privacy-bridge-save-dialog' in body or b'Seite 1' not in body or b"checked.type = 'checkbox'" in body or b'Korrespondenten-Vorschlag' in body or b'X-Privacy-Manual-After-AI' not in body or b'privacy-bridge-mask' not in body or b'privacy-bridge-sidebar' not in body or b'privacy-bridge-restart' not in body or b'privacy-bridge-mask-hints' not in body or b'privacy-bridge-legend' not in body or b'privacyBridgePaperlessAi' not in body or b'privacy-bridge-page' not in body:raise RuntimeError('new_ui_asset_not_active')
+        for asset in ('original.mjs','pdfjs-6.5.438/pdf.min.mjs','pdfjs-6.5.438/pdf.worker.min.mjs'):
+            if request('http://127.0.0.1:8777/privacy-bridge/'+asset)[0]!=200:raise RuntimeError('new_ui_asset_not_active')
         if request('http://127.0.0.1:8777/api/documents/729/privacy_exclusion/')[0] not in (401,403,405):raise RuntimeError('exclusion_route_not_guarded')
         if request('http://127.0.0.1:8777/privacy-bridge/api-key')[0] not in (401,403):raise RuntimeError('api_key_route_not_guarded')
         for area in ('settings','profile','rules'):

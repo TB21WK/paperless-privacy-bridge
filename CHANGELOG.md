@@ -8,6 +8,7 @@ Technik, Betrieb und Grenzen beschreibt [docs/ARCHITEKTUR.md](docs/ARCHITEKTUR.m
 - Prompt änderbar. Ein fester Schutzteil bleibt; private Angaben im Prompt werden abgelehnt, die Meldung nennt die betroffene Stelle.
 - Eine offene Freigabe verfällt, wenn Modell oder Prompt geändert werden. Für bereits vorgeschlagene Dokumente wird dann ein neuer Vorschlag angeboten.
 - Prüfdialog vereinfacht: Eine Leiste über dem Text zeigt nur die gerade passenden Knöpfe. Gelbe Stellen lassen sich einzeln durchgehen oder mit **Alle maskieren** auf einmal erledigen.
+- Der Prüfdialog zeigt Seite 1 des Originals neben dem Text. Wörter lassen sich dort durch Klicken oder Ziehen markieren und maskieren; maskierte und gelbe Stellen sind im Bild sichtbar. Das Bild bleibt im Browser, an Claude geht weiterhin nur der Text.
 - Offene gelbe Stellen müssen vor dem Senden bewusst bestätigt werden.
 - Einstellbare Höchstzahl an Claude-Anfragen in 24 Stunden (Standard 50).
 - Eingangs-Tag frei wählbar statt fest vorgegeben; die Erstaufnahme verlangt kein bestimmtes Dokument mehr.
