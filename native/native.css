@@ -54,13 +54,17 @@
 
 .privacy-bridge-main { display: flex; flex: 1 1 auto; flex-direction: column; min-height: 0; padding: 0 1.5rem .75rem; overflow-y: auto; }
 .privacy-bridge-main > * { flex-shrink: 0; }
-.privacy-bridge-tools { display: flex; flex-wrap: wrap; gap: .5rem; }
-.privacy-bridge-help { min-height: 1.5em; padding: .4rem 0; font-size: .875rem; color: var(--pb-muted); overflow-wrap: anywhere; }
-.privacy-bridge-label { margin-bottom: .35rem; font-weight: 600; }
-.privacy-bridge-legend { display: flex; flex-wrap: wrap; gap: .35rem 1.1rem; margin: 0 0 .5rem; padding: 0; list-style: none; font-size: .8125rem; line-height: 1.5; }
+.privacy-bridge-bar { display: flex; gap: .5rem 1rem; align-items: center; justify-content: space-between; margin-bottom: .6rem; padding: .5rem .5rem .5rem .75rem; border-radius: .4rem; background: var(--bs-tertiary-bg, #f1f3f5); }
+.privacy-bridge-bar[data-tone="hint"] { background: var(--pb-hint); }
+.privacy-bridge-bar .btn { --bs-btn-bg: var(--bs-body-bg, #fff); --bs-btn-disabled-bg: var(--bs-body-bg, #fff); }
+.privacy-bridge-bar-text { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.privacy-bridge-tools { display: flex; flex: none; gap: .5rem; min-height: 2rem; }
+.privacy-bridge-under { display: flex; gap: .5rem 1rem; align-items: center; justify-content: space-between; min-height: 2.9rem; padding-top: .4rem; }
+.privacy-bridge-under > button { flex: none; }
+.privacy-bridge-legend { display: flex; flex-wrap: wrap; gap: .35rem 1.1rem; margin: 0; padding: 0; list-style: none; font-size: .875rem; line-height: 1.5; }
 .privacy-bridge-legend span { padding: .05rem .35rem; border-radius: .2rem; font-weight: 600; }
-.privacy-bridge-plain { box-shadow: inset 0 0 0 1px var(--pb-border); }
-.privacy-bridge-summary { padding-top: .4rem; font-size: .8125rem; color: var(--pb-muted); }
+.privacy-bridge-unseen,
+.privacy-bridge-status[data-tone="unseen"] { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .privacy-bridge-expiry { display: flex; flex-wrap: wrap; gap: .5rem .75rem; align-items: center; padding-top: .5rem; font-variant-numeric: tabular-nums; }
 
 /* Mirror and textarea share one grid cell and must keep identical metrics. */
@@ -113,7 +117,7 @@
   vertical-align: -.1em;
   animation: privacy-bridge-spin .8s linear infinite;
 }
-.privacy-bridge-controls { display: flex; flex: none; gap: .6rem; }
+.privacy-bridge-controls { display: flex; flex: none; gap: .6rem; margin-left: auto; }
 .privacy-bridge-restart-note { padding-top: .6rem; }
 .privacy-bridge-alert { padding: .75rem 1rem; border: 1px solid var(--pb-danger); border-radius: .4rem; }
 
@@ -129,6 +133,8 @@
 @media (pointer: coarse) {
   :is(.privacy-bridge-dialog, .privacy-bridge-page) button { min-height: 2.75rem; }
   .privacy-bridge-more summary { padding: .7rem 0; }
+  .privacy-bridge-tools { min-height: 2.75rem; }
+  .privacy-bridge-under { min-height: 3.15rem; }
 }
 @media (max-width: 40rem) {
   .privacy-bridge-dialog { width: 100vw; height: 100vh; height: 100dvh; max-height: none; border: 0; border-radius: 0; }
@@ -136,6 +142,10 @@
   .privacy-bridge-main { padding: 0 1rem .5rem; }
   .privacy-bridge-footer { flex-direction: column; gap: .5rem; align-items: stretch; padding: .75rem 1rem; padding-bottom: max(.75rem, env(safe-area-inset-bottom)); }
   .privacy-bridge-status:empty { display: none; }
+  .privacy-bridge-bar { flex-direction: column; align-items: stretch; padding: .5rem .75rem; }
+  .privacy-bridge-bar-text { flex: none; height: 3em; line-height: 1.5; white-space: normal; }
+  .privacy-bridge-tools > * { flex: 1 1 auto; padding-inline: .3rem; white-space: nowrap; }
+  .privacy-bridge-controls { margin-left: 0; }
   .privacy-bridge-controls > * { flex: 1 1 auto; }
 }
 /* Too low for pinned areas: scroll the whole dialog instead of a tiny strip. */

@@ -7,6 +7,7 @@ Technik, Betrieb und Grenzen beschreibt [docs/ARCHITEKTUR.md](docs/ARCHITEKTUR.m
 - Modell wählbar: Claude Haiku 5.5 (Standard), Sonnet 5.6 oder Opus 5.6. Der Prüfdialog nennt das gewählte Modell.
 - Prompt änderbar. Ein fester Schutzteil bleibt; private Angaben im Prompt werden abgelehnt, die Meldung nennt die betroffene Stelle.
 - Eine offene Freigabe verfällt, wenn Modell oder Prompt geändert werden. Für bereits vorgeschlagene Dokumente wird dann ein neuer Vorschlag angeboten.
+- Prüfdialog vereinfacht: Eine Leiste über dem Text zeigt nur die gerade passenden Knöpfe. Gelbe Stellen lassen sich einzeln durchgehen oder mit **Alle maskieren** auf einmal erledigen.
 - Offene gelbe Stellen müssen vor dem Senden bewusst bestätigt werden.
 - Einstellbare Höchstzahl an Claude-Anfragen in 24 Stunden (Standard 50).
 - Eingangs-Tag frei wählbar statt fest vorgegeben; die Erstaufnahme verlangt kein bestimmtes Dokument mehr.

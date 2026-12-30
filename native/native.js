@@ -233,41 +233,46 @@
         const model = node('span');
         const showModel = (name) => { model.textContent = typeof name === 'string' && /^Claude [\w. ]{1,30}$/.test(name) ? name : 'Claude'; };
         showModel(prepared.model);
-        lead.append(node('strong', 'Nur dieser Text'), ' geht nach deinem Klick kostenpflichtig an ', model, '. Entferne vorher alle persönlichen Angaben.');
-        const more = node('details', undefined, 'privacy-bridge-more');
-        more.append(node('summary', 'Was wird übertragen?'),
-          node('p', 'Übertragen wird ausschließlich der unten sichtbare Text von Seite 1, zusammen mit dem Prompt aus den Einstellungen. Nicht übertragen werden Dateien, der Originaltitel, weitere Seiten und RAG-Beispiele. Du kannst Text löschen oder durch [PRIVATE] ersetzen, aber nichts ergänzen.'),
-          node('p', 'Der Absender muss lesbar bleiben, wenn er als Korrespondent vorgeschlagen werden soll.'));
-        header.append(lead, more);
+        lead.append('Lies den Text von Seite 1 und maskiere, was persönlich ist. ', node('strong', 'Nur dieser Text'), ' geht beim Senden kostenpflichtig an ', model, '.');
+        header.append(lead);
 
+        // One bar offers only what fits the moment: the marked text, else the
+        // yellow spots. Its height is fixed, so the text never moves below it.
+        const bar = node('div', undefined, 'privacy-bridge-bar');
+        bar.setAttribute('role', 'group'); bar.setAttribute('aria-label', 'Text maskieren');
+        const help = node('p', undefined, 'privacy-bridge-bar-text');
+        help.id = 'privacy-bridge-help';
         const tools = node('div', undefined, 'privacy-bridge-tools');
-        tools.setAttribute('role', 'group'); tools.setAttribute('aria-label', 'Text bearbeiten');
-        const mask = button('Maskieren', 'btn btn-sm btn-primary', 'privacy-bridge-mask');
-        const remember = button('Künftig immer maskieren', 'btn btn-sm btn-outline-secondary', 'privacy-bridge-remember');
+        const mask = button('Maskieren', 'btn btn-sm btn-outline-secondary', 'privacy-bridge-mask');
+        const remember = button('Immer maskieren', 'btn btn-sm btn-outline-secondary', 'privacy-bridge-remember');
+        const next = button('Einzeln prüfen', 'btn btn-sm btn-outline-secondary', 'privacy-bridge-next');
+        const maskHints = button('Alle maskieren', 'btn btn-sm btn-outline-secondary', 'privacy-bridge-mask-hints');
         const reset = button('Zurücksetzen', 'btn btn-sm btn-outline-secondary', 'privacy-bridge-reset');
-        const next = button('Nächster Hinweis', 'btn btn-sm btn-outline-secondary', 'privacy-bridge-next');
         const canRemember = Boolean(prepared.can_remember_exclusions && actions.remember);
         tools.append(mask); if (canRemember) tools.append(remember);
-        const maskHints = button('Alle Hinweise maskieren', 'btn btn-sm btn-outline-secondary', 'privacy-bridge-mask-hints');
-        tools.append(next, maskHints, reset);
-        const help = node('p', undefined, 'privacy-bridge-help');
-        help.id = 'privacy-bridge-help';
+        tools.append(next, maskHints); bar.append(help, tools);
 
         // Colour names are written out, so the legend also works without colour.
+        const under = node('div', undefined, 'privacy-bridge-under');
         const legend = node('ul', undefined, 'privacy-bridge-legend');
         legend.id = 'privacy-bridge-legend'; legend.setAttribute('aria-label', 'Bedeutung der Farben');
         for (const [name, cls, meaning] of [
-          ['Grün', 'privacy-bridge-masked', 'maskiert, Claude sieht nur [PRIVATE]'],
-          ['Gelb', 'privacy-bridge-hint', 'vielleicht persönlich, wird noch mitgesendet'],
-          ['Rot umrandet', 'privacy-bridge-hint privacy-bridge-current', 'gerade ausgewählter Hinweis'],
-          ['Ohne Farbe', 'privacy-bridge-plain', 'wird so gesendet, bitte selbst prüfen']
+          ['Grün', 'privacy-bridge-masked', 'maskiert'],
+          ['Gelb', 'privacy-bridge-hint', 'noch lesbar, bitte prüfen']
         ]) {
           const entry = node('li');
           entry.append(node('span', name, cls), ' ' + meaning);
           legend.append(entry);
         }
+        under.append(legend, reset);
+        const more = node('details', undefined, 'privacy-bridge-more');
+        more.append(node('summary', 'Was wird übertragen?'),
+          node('p', 'Nur der sichtbare Text von Seite 1, zusammen mit dem Prompt aus den Einstellungen. Nicht übertragen werden Dateien, der Originaltitel, weitere Seiten und RAG-Beispiele. Statt maskierter Stellen sieht Claude nur [PRIVATE].'),
+          node('p', 'Gelb markiert wird nur, was automatisch auffällt. Alles ohne Farbe wird so gesendet, wie es dasteht. Du kannst Text löschen oder maskieren, aber nichts ergänzen.'),
+          node('p', 'Der Absender muss lesbar bleiben, wenn er als Korrespondent vorgeschlagen werden soll.'));
+        if (canRemember) more.append(node('p', '„Immer maskieren“ speichert den markierten Text zusätzlich als lokale Regel für alle künftigen Dokumente.'));
 
-        const label = node('label', 'Seite 1 · Text für Claude', 'privacy-bridge-label');
+        const label = node('label', 'Text von Seite 1 für Claude', 'privacy-bridge-unseen');
         label.htmlFor = 'privacy-bridge-text';
         const editor = node('div', undefined, 'privacy-bridge-editor');
         const mirror = node('div', undefined, 'privacy-bridge-mirror'); mirror.setAttribute('aria-hidden', 'true');
@@ -275,14 +280,13 @@
         text.id = 'privacy-bridge-text'; text.value = prepared.text;
         text.spellcheck = false; text.autocomplete = 'off';
         text.setAttribute('autocapitalize', 'off');
-        text.setAttribute('aria-describedby', 'privacy-bridge-help privacy-bridge-legend privacy-bridge-summary');
+        text.setAttribute('aria-describedby', 'privacy-bridge-help privacy-bridge-legend');
         editor.append(mirror, text);
-        const summary = node('p', undefined, 'privacy-bridge-summary'); summary.id = 'privacy-bridge-summary';
         const expiry = node('div', undefined, 'privacy-bridge-expiry'); expiry.hidden = true;
         const expiryText = node('span');
         const renew = button('Prüfung erneuern', 'btn btn-sm btn-outline-secondary', 'privacy-bridge-renew');
         expiry.append(expiryText, renew);
-        main.replaceChildren(tools, help, label, legend, editor, summary, expiry);
+        main.replaceChildren(bar, label, editor, expiry, under, more);
         controls.replaceChildren(cancel);
         const send = button('Geprüften Text senden', 'btn btn-primary', 'privacy-bridge-send');
         controls.append(send);
@@ -305,13 +309,20 @@
           mask.disabled = frozen || !maskable(selected);
           remember.disabled = frozen || expired || foreign !== null || !rememberable(selected);
           reset.disabled = frozen || text.value === baseline;
+          reset.hidden = text.value === baseline;
           next.disabled = maskHints.disabled = frozen || !hints.length;
           send.disabled = frozen || expired || foreign !== null || !text.value.trim() || text.value.length > MAX_TEXT;
           text.readOnly = frozen;
-          const shown = selected && selected.value.replace(/\s+/g, ' ');
-          help.textContent = maskable(selected)
-            ? `Ausgewählt: „${shown.length > 60 ? shown.slice(0, 59) + '…' : shown}“`
-            : canRemember ? 'Text markieren, dann maskieren: einmalig oder als lokale Regel für immer.' : 'Text markieren, dann maskieren.';
+          const marked = maskable(selected), stepping = Boolean(marked && current && selected.start <= current.start && selected.end >= current.end);
+          mask.hidden = remember.hidden = !marked;
+          maskHints.hidden = marked || !hints.length;
+          next.hidden = marked ? !stepping || hints.length < 2 : !hints.length;
+          next.textContent = stepping ? 'Überspringen' : 'Einzeln prüfen';
+          bar.dataset.tone = hints.length && (stepping || !marked) ? 'hint' : '';
+          help.textContent = marked
+            ? `${stepping ? `Stelle ${hints.indexOf(current) + 1} von ${hints.length}` : 'Markiert'}: „${selected.value.replace(/\s+/g, ' ').slice(0, 200)}“`
+            : hints.length ? `${plural(hints.length, 'gelbe Stelle ist', 'gelbe Stellen sind')} vielleicht persönlich.`
+            : 'Keine gelben Stellen. Bitte trotzdem alles lesen und Persönliches markieren.';
         };
         const render = () => {
           const value = text.value, marks = placeholders(value);
@@ -325,7 +336,6 @@
           }
           mirror.replaceChildren(...parts, value.slice(at) + '\n');
           current = null; accepted = false; send.textContent = 'Geprüften Text senden';
-          summary.textContent = `${plural(marks.length, 'Stelle', 'Stellen')} maskiert · ${hints.length ? plural(hints.length, 'möglicher Hinweis', 'mögliche Hinweise') : 'keine automatischen Hinweise'} · ${value.length.toLocaleString('de-DE')} Zeichen. Hinweise sind unvollständig, bitte alles lesen.`;
           text.setAttribute('aria-invalid', String(foreign !== null));
           refreshButtons();
         };
@@ -359,7 +369,8 @@
           if (next.disabled) return;
           const following = hints.find(hint => hint.start >= (current ? current.end : text.selectionEnd)) || hints[0];
           select(following);
-          say(`Hinweis ${hints.indexOf(following) + 1} von ${hints.length}: „${text.value.slice(following.start, following.end)}“`);
+          if (next.hidden) mask.focus();
+          say(help.textContent, 'unseen'); // Visible in the bar already.
         });
         mask.addEventListener('click', () => {
           const selected = selection();
@@ -373,7 +384,7 @@
           const following = fromHint && (hints.find(hint => hint.start >= position) || hints[0]);
           if (following) { select(following); mask.focus(); }
           const message = problem();
-          say(message || `${plural(spots.length, 'Stelle', 'Stellen')} maskiert.${following ? ' Nächster Hinweis ist ausgewählt.' : ''}`, message ? 'error' : 'success');
+          say(message || `${plural(spots.length, 'Stelle', 'Stellen')} maskiert.${following ? ' Die nächste gelbe Stelle ist ausgewählt.' : ''}`, message ? 'error' : 'success');
         });
         maskHints.addEventListener('click', () => {
           if (maskHints.disabled) return;
@@ -390,12 +401,12 @@
           insert(first, last, replacement); edited();
           text.setSelectionRange(0, 0); editor.scrollTop = 0; refreshButtons(); text.focus();
           const message = problem();
-          say(message || `${plural(count, 'Hinweis', 'Hinweise')} maskiert. Bitte trotzdem den ganzen Text lesen; auch der Absender kann betroffen sein.`, message ? 'error' : 'success');
+          say(message || `${plural(count, 'Stelle', 'Stellen')} maskiert. Bitte trotzdem den ganzen Text lesen; auch der Absender kann betroffen sein.`, message ? 'error' : 'success');
         });
         reset.addEventListener('click', () => {
           if (reset.disabled) return;
           insert(0, text.value.length, baseline); edited();
-          text.setSelectionRange(0, 0); editor.scrollTop = 0; refreshButtons();
+          text.setSelectionRange(0, 0); editor.scrollTop = 0; refreshButtons(); text.focus();
           say('Deine Änderungen wurden zurückgesetzt.');
         });
         remember.addEventListener('click', async () => {
@@ -478,7 +489,7 @@
           say('Text wird an Claude gesendet. Das kann einige Sekunden dauern …', 'busy'); cancel.focus();
           resolve(text.value);
         });
-        render(); say(''); show(); text.focus(); text.setSelectionRange(0, 0); editor.scrollTop = 0; tick();
+        render(); say(''); show(); text.focus({preventScroll: true}); text.setSelectionRange(0, 0); editor.scrollTop = 0; tick();
       });
     }
     async function fail(error) {

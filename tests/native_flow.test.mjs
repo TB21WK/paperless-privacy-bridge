@@ -274,21 +274,42 @@ test('hints lead through possible personal data',async()=>{
 test('the legend explains every colour used in the editor',async()=>{
   const h=harness({preparedText:'Herr Max Beispiel [PRIVATE]',review:async({ui,click})=>{
     const entries=ui('legend').children.map(li=>[li.children[0].textContent,li.children[0].className,li.children[1]]);
-    assert.deepEqual(entries.map(e=>e[0]),['Grün','Gelb','Rot umrandet','Ohne Farbe']);
+    assert.deepEqual(entries.map(e=>e[0]),['Grün','Gelb']);
     const explained=new Set(entries.flatMap(e=>e[1].split(' ')));
     click('next');
     const editor=ui('text');assert.match(editor['aria-describedby'],/privacy-bridge-legend/);
-    for(const name of ['masked','hint','current'])assert.ok(explained.has('privacy-bridge-'+name));
+    for(const name of ['masked','hint'])assert.ok(explained.has('privacy-bridge-'+name));
     click('cancel');
   }});
   await suggest(h);assert.equal(approvals(h).length,0);
+});
+test('the bar offers only the actions that fit the moment',async()=>{
+  const h=harness({remember:'only',review:async({ui,click})=>{
+    const text=ui('text'),shown=()=>['mask','remember','next','mask-hints','reset'].filter(id=>!ui(id).hidden);
+    const set=value=>{text.value=value;text.setSelectionRange(0,0);text.listeners.get('input')();};
+    assert.deepEqual(shown(),[]);assert.match(ui('help').textContent,/^Keine gelben Stellen/);
+    text.setSelectionRange(0,9);text.listeners.get('select')();
+    assert.deepEqual(shown(),['mask','remember']);assert.equal(ui('help').textContent,'Markiert: „Synthetic“');
+    set('Synthetic');assert.deepEqual(shown(),['reset']);click('cancel');
+  }});
+  await suggest(h);
+  const hints=harness({preparedText:'Herr Max Beispiel\n12345 Musterstadt',review:async({ui,click})=>{
+    const shown=()=>['mask','next','mask-hints','reset'].filter(id=>!ui(id).hidden);
+    assert.deepEqual(shown(),['next','mask-hints']);assert.match(ui('help').textContent,/^2 gelbe Stellen/);
+    click('next');assert.deepEqual(shown(),['mask','next']);assert.equal(ui('next').textContent,'Überspringen');
+    assert.equal(ui('help').textContent,'Stelle 1 von 2: „Herr Max Beispiel“');
+    click('next');assert.equal(ui('help').textContent,'Stelle 2 von 2: „12345 Musterstadt“');
+    click('mask');assert.deepEqual(shown(),['mask','reset']);
+    click('mask');assert.deepEqual(shown(),['reset']);assert.match(ui('help').textContent,/^Keine gelben Stellen/);click('cancel');
+  }});
+  await suggest(hints);assert.equal(approvals(hints).length,0);
 });
 test('all hints can be masked at once and are never sent by that click',async()=>{
   const h=harness({preparedText:'Rechnung\nHerr Max Beispiel, 12345 Musterstadt\nFrau Eva Muster-Test\nBetrag 12,50',review:async({ui,click})=>{
     assert.equal(ui('mask-hints').disabled,false);click('mask-hints');
     assert.equal(ui('text').value,'Rechnung\n[PRIVATE], [PRIVATE]\n[PRIVATE]\nBetrag 12,50');
     assert.equal(ui('mask-hints').disabled,true);assert.equal(ui('send').disabled,false);
-    assert.match(ui('status').textContent,/^3 Hinweise maskiert/);
+    assert.match(ui('status').textContent,/^3 Stellen maskiert/);
     click('reset');assert.match(ui('text').value,/Max Beispiel/);assert.equal(ui('mask-hints').disabled,false);click('cancel');
   }});
   await suggest(h);assert.equal(approvals(h).length,0);
