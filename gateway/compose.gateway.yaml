@@ -1,0 +1,43 @@
+# Add to the independent Bridge project (project), NOT the paperlessngx stack.
+# Initial migration first removes port 8777 from the Paperless backend.
+# Existing base compose and its private live override remain authoritative.
+services:
+  privacy-gateway:
+    image: paperless-privacy-gateway:0.13.1
+    pull_policy: never
+    container_name: privacy-gateway
+    user: '10001:10001'
+    restart: unless-stopped
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    pids_limit: 64
+    mem_limit: 192m
+    tmpfs: ['/tmp:size=16m,noexec,nosuid,nodev']
+    environment:
+      PUBLIC_ORIGINS: '${PUBLIC_ORIGINS:?Browser-Adressen in .env eintragen}'
+    secrets: [paperless_api_token, native_bridge_token]
+    networks: [paperless]
+    labels:
+      com.centurylinklabs.watchtower.enable: 'false'
+    logging:
+      driver: json-file
+      options: {max-size: '1m', max-file: '2'}
+  privacy-frontend:
+    image: paperless-privacy-frontend:0.13.1
+    pull_policy: never
+    container_name: privacy-frontend
+    restart: unless-stopped
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    pids_limit: 32
+    mem_limit: 96m
+    tmpfs: ['/tmp:size=32m,noexec,nosuid,nodev']
+    ports: ['8777:8080']
+    networks: [paperless]
+    labels:
+      com.centurylinklabs.watchtower.enable: 'false'
+    logging:
+      driver: json-file
+      options: {max-size: '1m', max-file: '2'}

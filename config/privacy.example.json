@@ -1,0 +1,7 @@
+{
+  "people": [
+    {"id": "person-1", "values": [], "reviewed_categories": []},
+    {"id": "person-2", "values": [], "reviewed_categories": []},
+    {"id": "person-3", "values": [], "reviewed_categories": []}
+  ]
+}

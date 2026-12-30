@@ -1,0 +1,36 @@
+# Python and local tooling
+__pycache__/
+*.py[cod]
+.venv/
+.DS_Store
+
+# Credentials and real local profiles: never commit
+.env
+.env.*
+!.env.example
+secrets/
+**/privacy.json
+**/paperless_api_token
+**/anthropic_api_key
+**/ui_password
+**/native_bridge_token
+
+# Runtime state, activation, documents and backups
+state/
+backups/
+**/activation.json
+**/compose.live.json
+**/live-activation/
+**/gateway-deploy-backups/
+**/native-deploy-backups/
+**/gateway-deployment/
+*.sqlite*
+*.db
+*.log
+*.pdf
+*.zip
+*.tar
+*.pgdump
+
+**/extension-deploy-backups/
+**/extension-deployment/

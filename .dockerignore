@@ -1,0 +1,12 @@
+.git
+__pycache__
+**/__pycache__
+state
+secrets
+backups
+*.sqlite*
+*.db
+*.log
+*.zip
+*.pdf
+**/privacy.json

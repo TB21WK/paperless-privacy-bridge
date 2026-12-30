@@ -1,0 +1,51 @@
+services:
+  privacy-bridge:
+    image: paperless-privacy-bridge:0.13.1
+    build: .
+    container_name: paperless-privacy-bridge
+    command: serve
+    restart: unless-stopped
+    user: '10001:10001'
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    pids_limit: 64
+    mem_limit: 256m
+    cpus: 1.0
+    tmpfs:
+      - /tmp:size=16m,noexec,nosuid,nodev
+    environment:
+      PAPERLESS_URL: http://PaperlessNGX:8000
+      STATE_DIR: /state
+      PROFILE_FILE: /config/privacy.json
+      CLOUD_ENABLED: 'false'
+      NATIVE_ADAPTER_ENABLED: 'true'
+      LIVE_ACTIVATION_ID: ''
+      PAPERLESS_WRITE_ENABLED: 'false'
+    ports:
+      - '127.0.0.1:8788:8080'
+    volumes:
+      - /volume1/docker/paperless-ai/state:/state
+      - /volume1/docker/paperless-ai/config/privacy.json:/config/privacy.json:ro
+    secrets:
+      - paperless_api_token
+      - ui_password
+      - native_bridge_token
+    networks:
+      - paperless
+    logging:
+      driver: json-file
+      options:
+        max-size: '1m'
+        max-file: '2'
+secrets:
+  paperless_api_token:
+    file: /volume1/docker/paperless-ai/secrets/paperless_api_token
+  ui_password:
+    file: /volume1/docker/paperless-ai/secrets/ui_password
+  native_bridge_token:
+    file: /volume1/docker/paperless-ai/secrets/native_bridge_token
+networks:
+  paperless:
+    external: true
+    name: paperlessngx_default

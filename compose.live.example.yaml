@@ -1,0 +1,16 @@
+# TEMPLATE ONLY. No activation UUID and no true flags supplied here.
+# Do not apply until the new operating mode is explicitly approved.
+services:
+  privacy-bridge:
+    environment:
+      CLOUD_ENABLED: 'false'
+      PAPERLESS_WRITE_ENABLED: 'false'
+      LIVE_ACTIVATION_ID: ''
+    secrets:
+      - paperless_api_token
+      - ui_password
+      - native_bridge_token
+      - anthropic_api_key
+secrets:
+  anthropic_api_key:
+    file: /volume1/docker/paperless-ai/secrets/anthropic_api_key

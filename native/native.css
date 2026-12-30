@@ -1,0 +1,162 @@
+/* Uses the Paperless (Bootstrap) variables, so light, dark and accent follow the app. */
+.privacy-bridge-dialog,
+.privacy-bridge-key {
+  --pb-border: var(--bs-border-color, #c4c8cc);
+  --pb-muted: var(--bs-secondary-color, #555b61);
+  --pb-masked: rgba(25, 135, 84, .24);
+  --pb-hint: rgba(255, 176, 0, .38);
+  --pb-danger: #b02a37;
+  --pb-success: #146c43;
+}
+.privacy-bridge-dialog {
+  box-sizing: border-box;
+  width: min(56rem, calc(100vw - 2rem));
+  max-width: none;
+  max-height: calc(100vh - 2rem);
+  max-height: calc(100dvh - 2rem);
+  padding: 0;
+  overflow: hidden;
+  border: 1px solid var(--pb-border);
+  border-radius: .6rem;
+  color: var(--bs-body-color, #212529);
+  background: var(--bs-body-bg, #fff);
+  box-shadow: 0 1rem 3rem rgba(0, 0, 0, .3);
+}
+[data-bs-theme="dark"] :is(.privacy-bridge-dialog, .privacy-bridge-key) {
+  --pb-masked: rgba(70, 200, 140, .3);
+  --pb-hint: rgba(255, 190, 60, .34);
+  --pb-danger: #f1959e;
+  --pb-success: #7fd3ab;
+}
+/* display only while open: a plain rule would reveal a closed dialog. */
+.privacy-bridge-dialog[open] { display: flex; flex-direction: column; }
+.privacy-bridge-dialog::backdrop { background: rgba(0, 0, 0, .55); }
+.privacy-bridge-dialog p { margin: 0; }
+/* Bootstrap's grey outline buttons miss 4.5:1 contrast in dark mode. */
+:is(.privacy-bridge-dialog, .privacy-bridge-key) .btn-outline-secondary {
+  --pb-text: var(--bs-body-color, #212529);
+  --pb-soft: var(--bs-secondary-bg, #e9ecef);
+  --bs-btn-color: var(--pb-text);
+  --bs-btn-hover-color: var(--pb-text);
+  --bs-btn-hover-bg: var(--pb-soft);
+  --bs-btn-active-color: var(--pb-text);
+  --bs-btn-active-bg: var(--pb-soft);
+  --bs-btn-disabled-color: var(--pb-text);
+}
+.privacy-bridge-dialog [hidden] { display: none; }
+
+.privacy-bridge-header { flex: none; padding: 1.25rem 1.5rem .75rem; }
+.privacy-bridge-title { margin: 0; font-size: 1.25rem; line-height: 1.3; font-weight: 600; }
+.privacy-bridge-lead { padding-top: .35rem; }
+.privacy-bridge-more { margin-top: .35rem; font-size: .875rem; }
+.privacy-bridge-more summary { width: fit-content; padding: .15rem 0; cursor: pointer; }
+.privacy-bridge-more p { max-width: 70ch; padding-top: .35rem; color: var(--pb-muted); }
+
+.privacy-bridge-main { display: flex; flex: 1 1 auto; flex-direction: column; min-height: 0; padding: 0 1.5rem .75rem; overflow-y: auto; }
+.privacy-bridge-main > * { flex-shrink: 0; }
+.privacy-bridge-tools { display: flex; flex-wrap: wrap; gap: .5rem; }
+.privacy-bridge-help { min-height: 1.5em; padding: .4rem 0; font-size: .875rem; color: var(--pb-muted); overflow-wrap: anywhere; }
+.privacy-bridge-label { margin-bottom: .35rem; font-weight: 600; }
+.privacy-bridge-legend { display: flex; flex-wrap: wrap; gap: .35rem 1.1rem; margin: 0 0 .5rem; padding: 0; list-style: none; font-size: .8125rem; line-height: 1.5; }
+.privacy-bridge-legend span { padding: .05rem .35rem; border-radius: .2rem; font-weight: 600; }
+.privacy-bridge-plain { box-shadow: inset 0 0 0 1px var(--pb-border); }
+.privacy-bridge-summary { padding-top: .4rem; font-size: .8125rem; color: var(--pb-muted); }
+.privacy-bridge-expiry { display: flex; flex-wrap: wrap; gap: .5rem .75rem; align-items: center; padding-top: .5rem; font-variant-numeric: tabular-nums; }
+
+/* Mirror and textarea share one grid cell and must keep identical metrics. */
+.privacy-bridge-main > .privacy-bridge-editor {
+  position: relative;
+  display: grid;
+  flex: 1 1 26rem;
+  min-height: 11rem;
+  overflow: auto;
+  border: 1px solid var(--pb-border);
+  border-radius: .4rem;
+}
+.privacy-bridge-editor > * {
+  box-sizing: border-box;
+  grid-area: 1 / 1;
+  width: 100%;
+  min-width: 0;
+  margin: 0;
+  padding: .75rem;
+  border: 0;
+  font: 400 1rem/1.55 var(--bs-body-font-family, system-ui, sans-serif);
+  letter-spacing: normal;
+  tab-size: 4;
+  text-align: left;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  word-break: normal;
+}
+.privacy-bridge-mirror { color: transparent; pointer-events: none; user-select: none; }
+.privacy-bridge-mirror mark { padding: 0; border-radius: .2rem; color: transparent; }
+.privacy-bridge-masked { background: var(--pb-masked); }
+.privacy-bridge-hint { background: var(--pb-hint); text-decoration: underline wavy var(--pb-danger); text-underline-offset: .2em; }
+.privacy-bridge-current { outline: 2px solid var(--pb-danger); }
+.privacy-bridge-editor > textarea { z-index: 1; height: 100%; overflow: hidden; resize: none; outline: 0; color: inherit; background: transparent; }
+.privacy-bridge-editor > textarea:read-only { opacity: .65; }
+
+.privacy-bridge-footer { display: flex; flex: none; gap: 1rem; align-items: center; justify-content: space-between; padding: .85rem 1.5rem; border-top: 1px solid var(--pb-border); }
+.privacy-bridge-status { flex: 1 1 auto; min-width: 0; font-size: .875rem; overflow-wrap: anywhere; }
+.privacy-bridge-status[data-tone="error"] { color: var(--pb-danger); }
+.privacy-bridge-status[data-tone="success"] { color: var(--pb-success); }
+.privacy-bridge-status[data-tone="busy"]::before {
+  content: "";
+  display: inline-block;
+  width: .85em;
+  height: .85em;
+  margin-right: .5em;
+  border: 2px solid currentColor;
+  border-right-color: transparent;
+  border-radius: 50%;
+  vertical-align: -.1em;
+  animation: privacy-bridge-spin .8s linear infinite;
+}
+.privacy-bridge-controls { display: flex; flex: none; gap: .6rem; }
+.privacy-bridge-restart-note { padding-top: .6rem; }
+.privacy-bridge-alert { padding: .75rem 1rem; border: 1px solid var(--pb-danger); border-radius: .4rem; }
+
+.privacy-bridge-editor:focus-within,
+.privacy-bridge-dialog button:focus-visible,
+.privacy-bridge-dialog summary:focus-visible { outline: 3px solid currentColor; outline-offset: 2px; }
+
+.privacy-bridge-key { max-width: 44rem; margin: 0 0 1.5rem; padding: 1rem 1.25rem; border: 1px solid var(--pb-border); border-radius: .5rem; }
+.privacy-bridge-key[hidden], .privacy-bridge-key [hidden] { display: none; }
+.privacy-bridge-key h4 { margin: 0 0 .35rem; font-size: 1.1rem; }
+.privacy-bridge-key p { margin: 0 0 .75rem; }
+.privacy-bridge-key label { display: block; margin-bottom: .35rem; font-weight: 600; }
+.privacy-bridge-key-help { padding-top: .4rem; font-size: .875rem; color: var(--pb-muted); }
+.privacy-bridge-key .privacy-bridge-status { min-height: 1.5em; margin: .6rem 0 0; }
+
+.privacy-bridge-correspondent-note { margin: .4rem 0; padding: .6rem .75rem; border: 1px solid var(--bs-border-color, #c4c8cc); border-radius: .4rem; overflow-wrap: anywhere; }
+.privacy-bridge-correspondent-note p { margin: .25rem 0 0; }
+
+@keyframes privacy-bridge-spin { to { transform: rotate(1turn); } }
+@media (pointer: coarse) {
+  :is(.privacy-bridge-dialog, .privacy-bridge-key) button { min-height: 2.75rem; }
+  .privacy-bridge-more summary { padding: .7rem 0; }
+}
+@media (max-width: 40rem) {
+  .privacy-bridge-dialog { width: 100vw; height: 100vh; height: 100dvh; max-height: none; border: 0; border-radius: 0; }
+  .privacy-bridge-header { padding: 1rem 1rem .5rem; }
+  .privacy-bridge-main { padding: 0 1rem .5rem; }
+  .privacy-bridge-footer { flex-direction: column; gap: .5rem; align-items: stretch; padding: .75rem 1rem; padding-bottom: max(.75rem, env(safe-area-inset-bottom)); }
+  .privacy-bridge-status:empty { display: none; }
+  .privacy-bridge-controls > * { flex: 1 1 auto; }
+}
+/* Too low for pinned areas: scroll the whole dialog instead of a tiny strip. */
+@media (max-height: 34rem) {
+  .privacy-bridge-dialog { overflow-y: auto; }
+  .privacy-bridge-main { flex: none; overflow: visible; }
+  .privacy-bridge-main > .privacy-bridge-editor { flex: none; height: 70vh; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .privacy-bridge-status[data-tone="busy"]::before { animation: none; }
+}
+@media (forced-colors: active) {
+  .privacy-bridge-masked { outline: 1px solid; }
+  .privacy-bridge-current { outline: 2px solid Highlight; }
+}
+/* The chat uses Paperless' own AI and only fails while that is switched off. */
+[data-privacy-bridge-paperless-ai="off"] pngx-chat { display: none; }
